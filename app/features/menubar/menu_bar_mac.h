@@ -1,9 +1,10 @@
 // The macOS menu bar (UI-051, OSM-001; docs/bridge/menubar.md): built from core/menu_model.h with AppKit. Main
 // thread (CEF's UI thread on macOS).
 //
-// Key equivalents: every command item gets its key from MenuShortcutFor (one function). Today it returns the
-// registry's macOS defaults (menu_model.h DefaultShortcut). To follow user-changed shortcuts, make MenuShortcutFor
-// ask the shortcut map and call RefreshKeyEquivalents() whenever that map changes. A shortcut fires once: Veyra's
+// Key equivalents: every command item gets its key from MenuShortcutFor (one function): the keys in effect, the
+// user's own included (KEY-002, commands::ShortcutsFor; menu_model.h DefaultShortcut before the first window published
+// and for items that are no command). RefreshKeyEquivalents() runs whenever they change. While Settings > Keyboard
+// shortcuts records a key, the menu takes no key equivalents. A shortcut fires once: Veyra's
 // window handles its own keys first (VeyraWindow::HandleShortcut); CEF hands only keys nobody handled to the main
 // menu (a palette or other non-browser window in front, or a page_first key the page declined is run by the window).
 

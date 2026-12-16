@@ -171,6 +171,17 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Left edge vs. window resizing | A normal (not maximized) window's left resize border is at the same place as the edge; pressing the button never brings the panel, but resting there for the reveal delay does | Choose "Normal"/"Relaxed" or a thin edge if it gets in the way | VT-006 |
 | Never-sleep and pinned tab sync | "Never sleep this tab" and a tab's custom name stay on this device: pinned tab sync (SYNC-050) carries neither | A pinned tab synced to another device sleeps there as usual and shows the page title | MEM-009, TAB-014, SYNC-050 |
 
+## Commands from the address bar, custom shortcuts (OMN-011, KEY-002; 0.4.0)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| AltGr layouts | On Windows AltGr is Ctrl+Alt: a custom Ctrl+Alt+<key> can be the key that types a character on some layouts (German Ctrl+Alt+Q = @, Polish Ctrl+Alt+A = ą). Key presses with AltGr itself are refused while recording, but a Ctrl+Alt combination typed with the two keys is accepted | A user on such a layout who binds Ctrl+Alt+<that key> loses that character in text fields until the shortcut is changed | KEY-002 |
+| Where custom keys apply | The browser window (every tab and page, the sidebar), the palette (its own close and tab-search keys and its list), the main menu's, the rail's, the reading list's and the new menu's hints, the Mac menu bar (`menubar::MenuShortcutFor` reads `commands::ShortcutsFor`). Keys handled by Veyra's own small pages themselves (the find bar's Enter/Esc, the Quick Wheel's letters, a few Settings and Vault page keys) are not commands and cannot be changed | — | KEY-002 |
+| Sync of custom keys | One synced pref per platform (`shortcuts.win`, `shortcuts.mac`): the whole list is last-writer-wins, so two devices changing different commands at the same time keep only the later list | Rare: a change on one device can be lost when another device changes its keys at the same moment | KEY-002, SYNC |
+| Address bar actions | Commands of the registry and Settings rows only: no extension actions, no bookmarks or history actions, no "Ask AI". Settings rows come from the search entries of the Settings sections (`sections.ts`) | — | OMN-011 |
+| Recording one key at a time | One recording per window; leaving the window, the page or 60 seconds end it | — | KEY-002 |
+| Human checks | The e2e tests drive everything through DevTools input and keys sent into Veyra's own browsers (`CefBrowserHost::SendKeyEvent` on Windows, key events posted to Veyra's own event queue on the Mac): real typing with an IME, a real keyboard on the Mac, VoiceOver / Narrator on the shortcut list and the Arabic layout of the section are not checked by a person yet | — | OMN-011, KEY-002, KEY-005 |
+
 ## Veyra Agent Connector (AGT-*)
 
 | Item | Status | Impact | Related IDs |

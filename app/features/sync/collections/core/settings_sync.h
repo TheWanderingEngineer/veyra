@@ -3,7 +3,8 @@
 //
 // Which prefs sync is an allow-list (IsSyncedSettingKey): appearance, search, Shields, privacy,
 // tab sleeping, sound effects and ambient preferences, the bookmarks bar, "ask where to save",
-// what a link click does (tabs.linkClick), the new tab page's background (newtab.background, a JSON mirror
+// what a link click does (tabs.linkClick), custom keyboard shortcuts (shortcuts.win / shortcuts.mac: each device
+// applies only its own platform's and passes the other along, KEY-002), the new tab page's background (newtab.background, a JSON mirror
 // of the background keys of newtab.db; app/features/newtab/core/background_sync.h) and favorite live backgrounds
 // (newtab.liveFavorites, merged mark by mark on arrival; app/features/newtab/core/live_favorites.h), and the Quick Wheel's settings
 // (wheel.*, UI-060) while this device's own switch wheel.sync (never synced) is on.

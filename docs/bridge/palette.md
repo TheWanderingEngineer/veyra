@@ -41,8 +41,10 @@ the page calls `palette.close`.
 
 Types:
 
-- `Command = {id: string, title: string, category: string, keywords: string, keys: string[], palette: boolean}`:
-  `keys` are the command's shortcuts formatted for the platform (`"Ctrl+Shift+T"`, `"⇧⌘T"`), first = primary;
+- `Command = {id: string, title: string, category: string, keywords: string, keys: string[], specs: string[], palette:
+  boolean}`: `keys` are the command's shortcuts formatted for the platform (`"Ctrl+Shift+T"`, `"⇧⌘T"`), first =
+  primary, the user's own once changed (KEY-002, [commands.md](commands.md)); `specs` the same as key strings
+  (`"Ctrl+Shift+T"`, `"Shift+Cmd+T"`): the palette's own close and tab-search keys follow `palette.open` and `tab.search`;
   `palette: false` commands (Go to tab 1–8, Exit full screen) are only listed in the shortcut list.
 - `Tab = {id: number, windowId: number, title: string, url: string, active: boolean, here: boolean}`: `active` =
   active tab of its window, `here` = in the window that opened the palette.
@@ -51,7 +53,7 @@ Types:
 
 | Command | Args | Reply | Notes |
 |---|---|---|---|
-| `commands.run` | `{id: string}` | `{ok: true, ran: boolean}` | Runs a registered command in this window (main menu, future toolbar/context menus). `ran: false` when it could not act (e.g. Find on a tab without a find bar). `404` for an unknown id |
+| `commands.run` | `{id: string, record?: boolean}` | `{ok: true, ran: boolean}` | Runs a registered command in this window (main menu, the address bar's Actions, future toolbar/context menus). `ran: false` when it could not act (e.g. Find on a tab without a find bar). `record: true` makes it a recent command. `404` for an unknown id. `commands.list` and `commands.openSettings`: [commands.md](commands.md) |
 | `palette.open` | `{mode?: "all" \| "tabs" \| "keys"}` | `{ok: true}` | Opens the palette over this window (a second call with the same mode closes it). `400` for another mode |
 
 ## Trust boundary (ARC-005, SEC-006)

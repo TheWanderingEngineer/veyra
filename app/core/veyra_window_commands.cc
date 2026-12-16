@@ -20,6 +20,7 @@
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
 #include "app/features/settings/core/settings_schema.h"
+#include "app/services/commands/custom_shortcuts.h"
 #include "app/services/commands/recent_commands.h"
 #include "app/services/crypto/crypto.h"
 #include "app/services/prefs/prefs.h"
@@ -468,12 +469,28 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
       {{.id = "app.quit", .title = "Exit Veyra", .category = "Window",
         .keywords = "quit close all"},
        [](W&) { CefPostTask(TID_UI, base::BindOnce(&W::CloseAll)); return true; }},
+
+      // OMN-011: page and site actions for the address bar's commands (and the
+      // palette, shortcuts), app/core/veyra_window_shortcuts.cc.
+      {{.id = "page.copyLink", .title = "Copy page link", .category = "Page",
+        .keywords = "copy url address share clipboard"},
+       [](W& w) { return w.CopyPageLink(/*clean=*/false); }},
+      {{.id = "page.copyCleanLink", .title = "Copy clean link", .category = "Page",
+        .keywords = "copy url address share clipboard without tracking parameters utm strip"},
+       [](W& w) { return w.CopyPageLink(/*clean=*/true); }},
+      {{.id = "page.openInPrivate", .title = "Open page in private window", .category = "Page",
+        .keywords = "incognito private window reopen"},
+       [](W& w) { return w.OpenPageInPrivateWindow(); }},
+      {{.id = "site.clearData", .title = "Clear cookies and data for this site", .category = "Page",
+        .keywords = "cookies site data storage delete remove forget sign out reset"},
+       [](W& w) { return w.ClearActiveSiteData(); }},
   };
   return kCommands;
 }
 
 const commands::Registry& VeyraWindow::CommandRegistry() {
-  if (command_registry_) return *command_registry_;
+  if (command_registry_ && !shortcuts_dirty_) return *command_registry_;
+  shortcuts_dirty_ = false;
   auto registry = std::make_unique<commands::Registry>();
   for (const WindowCommand& c : WindowCommands()) registry->Add(c.spec, "window");
   Features().ForEach([&](Feature& f) {
@@ -497,6 +514,14 @@ const commands::Registry& VeyraWindow::CommandRegistry() {
   }
   for (const std::string& bad : registry->bad_shortcuts()) {
     LOG(ERROR) << "commands: invalid shortcut " << bad;
+  }
+  // KEY-002: the profile's own shortcuts replace the defaults they name.
+  const size_t default_conflicts = registry->conflicts().size();
+  registry->ApplyCustom(CustomShortcutsNow());
+  for (size_t i = default_conflicts; i < registry->conflicts().size(); ++i) {
+    const commands::Conflict& c = registry->conflicts()[i];
+    LOG(WARNING) << "commands: custom " << commands::FormatChord(c.chord, registry->platform()) << " of "
+                 << c.second << " is " << c.first << "'s";
   }
   command_registry_ = std::move(registry);
   return *command_registry_;
@@ -552,7 +577,8 @@ bool VeyraWindow::HandleShortcut(const CefKeyEvent& event, bool pre,
     command = nullptr;
   }
   if (command) {
-    if (pre && command->spec.page_first) {
+    // KEY-002: a custom key is the browser's before the page can take it.
+    if (pre && command->spec.page_first && !command->custom) {
       // The page sees it first; OnKeyEvent runs it if the page did not
       // handle it.
       if (is_keyboard_shortcut) *is_keyboard_shortcut = true;
@@ -799,8 +825,23 @@ bool VeyraWindow::HandleCommandBridge(const std::string& cmd,
       callback->Failure(404, "unknown command");
       return true;
     }
+    // OMN-011: {record: true} (the address bar's commands) makes it a recent
+    // command like the palette does; private windows leave no trace.
+    if (args->GetType("record") == VTYPE_BOOL && args->GetBool("record") && !is_private_) {
+      prefs::Prefs& prefs = RegisteredRecentPrefs(profile_);
+      commands::RecentCommands recents =
+          commands::RecentCommands::Parse(prefs.GetString(commands::kRecentCommandsPref));
+      recents.Push(id);
+      prefs.Set(commands::kRecentCommandsPref, recents.Serialize());
+    }
     const bool ran = RunCommand(id);
     callback->Success(ran ? "{\"ok\":true,\"ran\":true}" : "{\"ok\":true,\"ran\":false}");
+    return true;
+  }
+  // OMN-011 / KEY-002: commands.list, commands.openSettings (veyra_window_shortcuts.cc).
+  if (cmd != "palette.open") {
+    if (HandleCommandListBridge(cmd, args, callback)) return true;
+    callback->Failure(404, "unknown command");
     return true;
   }
   // palette.open {mode?: "all" | "tabs" | "keys"}
@@ -864,6 +905,12 @@ void VeyraWindow::HandlePaletteCommand(const std::string& cmd,
         keys->SetString(keys->GetSize(), commands::FormatChord(chord, registry.platform()));
       }
       item->SetList("keys", keys);
+      // KEY-002: the same keys as key strings, for the page's own key handling.
+      CefRefPtr<CefListValue> specs = CefListValue::Create();
+      for (const commands::Chord& chord : c.chords) {
+        specs->SetString(specs->GetSize(), commands::ChordSpec(chord, registry.platform()));
+      }
+      item->SetList("specs", specs);
       item->SetBool("palette", c.spec.in_palette);
       list->SetDictionary(list->GetSize(), item);
     }

@@ -164,6 +164,7 @@ export const INTENTS: { q: string[]; t: string[] }[] = [
   { q: ['import passwords', 'استيراد passwords'], t: ['setting:passwords-import'] },
   { q: ['browsing history', 'show history', 'سجل التصفح'], t: ['cmd:history.open'] },
   { q: ['clear history', 'delete history', 'مسح السجل', 'حذف سجل التصفح'], t: ['setting:clear-history'] },
+  { q: ['clear browsing data', 'delete browsing data', 'مسح بيانات التصفح'], t: ['setting:clear-history', 'setting:clear-data'] },
   { q: ['show bookmarks', 'manage bookmarks', 'المفضله'], t: ['cmd:bookmarks.manager'] },
   { q: ['bookmarks bar', 'شريط bookmarks', 'شريط المفضله'], t: ['setting:bookmarks-bar', 'cmd:bookmarksBar.toggle'] },
   { q: ['search engine', 'default search', 'محرك البحث'], t: ['setting:search-engine'] },

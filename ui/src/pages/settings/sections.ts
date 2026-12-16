@@ -144,6 +144,15 @@ export const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    // KEY-002: custom keyboard shortcuts (ShortcutsSection.svelte, docs/bridge/commands.md).
+    id: 'shortcuts',
+    title: 'Keyboard shortcuts',
+    description: 'Change the keys of any command, or add your own.',
+    icon: 'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8',
+    load: () => import('./ShortcutsSection.svelte'),
+    entries: [{ id: 'shortcut-list', text: 'keyboard shortcuts keys hotkeys key bindings customize change record conflict reset' }],
+  },
+  {
     id: 'search',
     title: 'Search',
     description: 'The search engine of the address bar, keywords and suggestions.',

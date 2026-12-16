@@ -101,6 +101,59 @@ std::optional<int> ParseKey(std::string_view raw) {
   return std::nullopt;
 }
 
+// The parse name of |key| as ChordSpec writes it ("" if unknown).
+std::string_view SpecName(int key) {
+  switch (key) {
+    case vk::kTab: return "Tab";
+    case vk::kEscape: return "Esc";
+    case vk::kReturn: return "Enter";
+    case vk::kSpace: return "Space";
+    case vk::kBack: return "Backspace";
+    case vk::kDelete: return "Delete";
+    case vk::kHome: return "Home";
+    case vk::kEnd: return "End";
+    case vk::kPageUp: return "PageUp";
+    case vk::kPageDown: return "PageDown";
+    case vk::kLeft: return "Left";
+    case vk::kRight: return "Right";
+    case vk::kUp: return "Up";
+    case vk::kDown: return "Down";
+    case vk::kNumpad0: return "Numpad0";
+    case vk::kAdd: return "NumpadPlus";
+    case vk::kSubtract: return "NumpadMinus";
+    case vk::kOemPlus: return "=";
+    case vk::kOemMinus: return "-";
+    case vk::kOemComma: return ",";
+    case vk::kOemPeriod: return ".";
+    case vk::kOem2: return "/";
+    case vk::kOem4: return "[";
+    case vk::kOem6: return "]";
+    default: return {};
+  }
+}
+
+// The KeyboardEvent.key names aria-keyshortcuts uses for named keys.
+std::string_view AriaName(int key) {
+  switch (key) {
+    case vk::kEscape: return "Escape";
+    case vk::kSpace: return "Space";
+    case vk::kLeft: return "ArrowLeft";
+    case vk::kRight: return "ArrowRight";
+    case vk::kUp: return "ArrowUp";
+    case vk::kDown: return "ArrowDown";
+    case vk::kOemComma: return "Comma";
+    case vk::kOemPeriod: return "Period";
+    case vk::kOem2: return "Slash";
+    case vk::kOem4: return "BracketLeft";
+    case vk::kOem6: return "BracketRight";
+    case vk::kOemPlus: return "Equal";
+    case vk::kOemMinus: return "Minus";
+    case vk::kAdd: return "NumpadAdd";
+    case vk::kSubtract: return "NumpadSubtract";
+    default: return SpecName(key);
+  }
+}
+
 std::string KeyText(int key, Platform platform) {
   if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9')) {
     return std::string(1, static_cast<char>(key));
@@ -173,10 +226,55 @@ std::string FormatChord(const Chord& chord, Platform platform) {
     return out + key;
   }
   if (chord.mods & kCtrl) out += "Ctrl+";
-  if (chord.mods & kShift) out += "Shift+";
   if (chord.mods & kAlt) out += "Alt+";
+  if (chord.mods & kShift) out += "Shift+";
   if (chord.mods & kMeta) out += "Win+";
   return out + key;
+}
+
+std::string ChordSpec(const Chord& chord, Platform platform) {
+  if (!chord.valid()) return {};
+  std::string key;
+  if ((chord.key >= 'A' && chord.key <= 'Z') || (chord.key >= '0' && chord.key <= '9')) {
+    key = std::string(1, static_cast<char>(chord.key));
+  } else if (chord.key >= vk::kF1 && chord.key < vk::kF1 + 24) {
+    key = "F" + std::to_string(chord.key - vk::kF1 + 1);
+  } else {
+    key = std::string(SpecName(chord.key));
+  }
+  if (key.empty()) return {};
+  if ((chord.mods & kMeta) && platform != Platform::kMac) return {};
+  std::string out;
+  if (chord.mods & kCtrl) out += "Ctrl+";
+  if (chord.mods & kAlt) out += "Alt+";
+  if (chord.mods & kShift) out += "Shift+";
+  if (chord.mods & kMeta) out += "Cmd+";
+  return out + key;
+}
+
+std::string AriaChord(const Chord& chord, Platform platform) {
+  const std::string spec = ChordSpec(chord, platform);
+  if (spec.empty()) return {};
+  std::string out;
+  if (chord.mods & kCtrl) out += "Control+";
+  if (chord.mods & kAlt) out += "Alt+";
+  if (chord.mods & kShift) out += "Shift+";
+  if (chord.mods & kMeta) out += "Meta+";
+  const std::string_view named = AriaName(chord.key);
+  return out + (named.empty() ? spec.substr(spec.rfind('+') == std::string::npos ? 0 : spec.rfind('+') + 1)
+                              : std::string(named));
+}
+
+bool IsBindableKey(int key) {
+  if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9')) return true;
+  if (key >= vk::kF1 && key < vk::kF1 + 24) return true;
+  return !SpecName(key).empty();
+}
+
+bool IsModifierKey(int key) {
+  // VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_APPS, VK_CAPITAL and the left/right variants.
+  return key == 0x10 || key == 0x11 || key == 0x12 || key == 0x14 || key == 0x5B || key == 0x5C ||
+         key == 0x5D || (key >= 0xA0 && key <= 0xA5);
 }
 
 Chord ChordFromEvent(int windows_key_code, bool ctrl, bool shift, bool alt,

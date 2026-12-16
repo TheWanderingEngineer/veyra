@@ -55,6 +55,8 @@ const PanelChrome = await component('../src/components/PanelChrome.svelte', 'Pan
   '../lib/panel': noop,
   '../lib/store.svelte': store,
   '../lib/sidebarBasics': noop,
+  // Custom keys (KEY-002): the default ones here.
+  '../lib/commandKeys.svelte': dataUrl('export const keysOf = (_id, fallback) => fallback;'),
 });
 
 test('the rail starts with a labelled "Expand sidebar" button, then the search button', () => {

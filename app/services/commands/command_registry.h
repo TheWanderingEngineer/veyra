@@ -17,6 +17,10 @@
 #include "app/services/commands/shortcut.h"
 
 namespace veyra::commands {
+class CustomShortcuts;
+}
+
+namespace veyra::commands {
 
 // One command as declared by its owner.
 struct CommandSpec {
@@ -45,6 +49,11 @@ struct Command {
   CommandSpec spec;
   std::string owner;           // "window" or the feature's name.
   std::vector<Chord> chords;   // For the registry's platform, in spec order.
+  // KEY-002: the defaults (|chords| before ApplyCustom) and whether the user
+  // replaced them. Custom keys are handled before the page sees them, also
+  // for page-first commands (a page must not silently break them).
+  std::vector<Chord> default_chords;
+  bool custom = false;
 };
 
 // Two commands bound to the same chord (the first registered one wins).
@@ -74,6 +83,13 @@ class Registry {
   // or that another command already uses are left out (and reported); the
   // command itself is still added unless its id is invalid or taken.
   AddResult Add(CommandSpec spec, std::string owner);
+
+  // KEY-002: the user's own shortcuts replace the defaults of the commands
+  // they name (unknown ids are ignored). A custom key wins over another
+  // command's default (that command loses it); two commands with the same
+  // custom key (two devices edited at once) keep it for the first in
+  // registry order, reported in conflicts(). Call once, after every Add.
+  void ApplyCustom(const CustomShortcuts& custom);
 
   const Command* Find(std::string_view id) const;
   // The command bound to |chord|, or null.

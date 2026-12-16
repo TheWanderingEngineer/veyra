@@ -16,6 +16,7 @@
     sendRows,
     rankRows,
     shortcutGroups,
+    specsOf,
     splitQuery,
     tabRows,
     type Kind,
@@ -151,13 +152,19 @@
     input?.focus();
   }
 
+  // KEY-002: the palette's own keys follow the user's keys for "Command palette" and "Search tabs" (lib/keys.ts, a
+  // small lazy chunk; the defaults until it and the listing are in).
+  let keys: typeof import('../../lib/keys') | null = null;
+  void import('../../lib/keys').then((m) => (keys = m));
+  const own = (e: KeyboardEvent, id: string, key: string): boolean =>
+    keys && listing ? keys.matchesAny(e, specsOf(listing, id)) : (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === key;
+
   function onKeydown(e: KeyboardEvent): void {
     const n = rows.length;
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
+    if (own(e, 'palette.open', 'p')) {
       e.preventDefault();
       void bridge.call('palette.close');
-    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'a') {
+    } else if (own(e, 'tab.search', 'a')) {
       e.preventDefault();
       void setPrefix('@');
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'PageDown' || e.key === 'PageUp') {

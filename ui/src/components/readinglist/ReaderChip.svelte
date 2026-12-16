@@ -5,6 +5,7 @@
   // readinglist.tab (docs/bridge/readinglist.md); hidden while the address field is focused (AddressBar.svelte).
   import { call, onFeatureEvent, ui } from '../../lib/store.svelte';
   import { toast } from '../../lib/toast';
+  import { keysOf } from '../../lib/commandKeys.svelte';
   import { parseTabState, type TabReaderState } from './model';
 
   let { initial }: { initial: Map<number, TabReaderState> } = $props();
@@ -34,8 +35,9 @@
 
   const st = $derived(ui.activeId === null ? undefined : states.get(ui.activeId));
   const mac = /mac/i.test(navigator.platform);
-  const readerKey = mac ? '⌥⌘R' : 'F9';
-  const saveKey = mac ? '⇧⌘D' : 'Ctrl+Shift+D';
+  // KEY-002: the user's own keys once known.
+  const readerKey = $derived(keysOf('readinglist.reader', { text: mac ? '⌥⌘R' : 'F9', aria: '' })?.text);
+  const saveKey = $derived(keysOf('readinglist.add', { text: mac ? '⇧⌘D' : 'Ctrl+Shift+D', aria: '' })?.text);
 
   async function toggleReader(): Promise<void> {
     if (!st) return;
@@ -67,7 +69,7 @@
     class:on={st.reader}
     aria-pressed={st.reader}
     aria-label={st.reader ? 'Leave reader view' : 'Reader view'}
-    title={st.reader ? `Leave reader view (${readerKey})` : `Reader view${st.minutes ? ` · ${st.minutes} min read` : ''} (${readerKey})`}
+    title={(st.reader ? 'Leave reader view' : `Reader view${st.minutes ? ` · ${st.minutes} min read` : ''}`) + (readerKey ? ` (${readerKey})` : '')}
     onclick={toggleReader}
   >
     <!-- An open book. -->
@@ -81,7 +83,7 @@
     class:on={st.saved}
     class:pulse
     aria-label={st.saved ? 'In your reading list' : 'Add to reading list'}
-    title={st.saved ? 'In your reading list (show it)' : `Add to reading list (${saveKey})`}
+    title={st.saved ? 'In your reading list (show it)' : `Add to reading list${saveKey ? ` (${saveKey})` : ''}`}
     onclick={save}
   >
     <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">

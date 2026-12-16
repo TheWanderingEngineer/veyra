@@ -31,6 +31,7 @@
 #include "app/core/veyra_app.h"
 #include "app/features/settings/core/settings_schema.h"
 #include "app/features/taskmanager/process_report.h"
+#include "app/services/commands/custom_shortcuts.h"  // KEY-002
 #include "app/services/prefs/prefs.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_logging.h"
@@ -472,7 +473,9 @@ void VeyraWindow::ApplyActivation(bool active) {
     last_active_seq_ = ++g_activation_seq;
     if (is_private_) SyncPrivateColorScheme(profile_->context());
     RefreshExtensions(/*force=*/false);
+    OnShortcutsActivation(true);  // KEY-002: the menu bar shows this profile's shortcuts.
   } else if (!sidebarnav_test_ || nav_test_deactivating_) {
+    OnShortcutsActivation(false);  // KEY-002: an open shortcut recorder ends.
     // Another window got the focus. (--veyra-sidebarnav-test sends its own
     // deactivation; the desktop's come at random during a test run.)
     DismissSidebarPopups("deactivate");
@@ -546,6 +549,7 @@ std::string VeyraWindow::Resolve(std::string_view text, bool force_search) const
 
 void VeyraWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
   window_ = window;
+  OnShortcutsChanged();  // KEY-002: the menu bar's table, also before any window has the focus.
   // AGT: a window opened behind the user's window is not the one they use (until they activate it).
   if (!in_background_) {
     g_active_window = this;
@@ -2227,6 +2231,8 @@ bool VeyraWindow::OnPreKeyEvent(CefRefPtr<CefBrowser> browser,
     DismissSidebarPopups("escape");
     return true;
   }
+  // KEY-002: Settings > Keyboard shortcuts records a new key combination.
+  if (RecordShortcutKey(browser, event)) return true;
   // Every shortcut goes through the command registry (ARC-006, KEY-001):
   // app/core/veyra_window_commands.cc.
   return HandleShortcut(event, /*pre=*/true, is_keyboard_shortcut);
@@ -2595,6 +2601,10 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     return true;  // Kept open; Success() is called once per event.
   }
 
+  // KEY-002: Settings > Keyboard shortcuts (app/core/veyra_window_shortcuts.cc); it replies.
+  if (calling_tab && page_host == "settings" && cmd.rfind("shortcuts.", 0) == 0) {
+    return HandleShortcutsBridge(cmd, args, calling_tab->id, callback);
+  }
   // Internal pages: only these core commands, acting on their own tab.
   if (calling_tab) {
     if (cmd == "nav.go") {
@@ -2766,7 +2776,7 @@ bool VeyraWindow::HandleCoreCommand(const std::string& cmd,
     return HandleExtensionMenuCommand(cmd, args, callback);
   } else if (cmd == "extensions.refresh") {
     RefreshExtensions(/*force=*/true);
-  } else if (cmd == "commands.run" || cmd == "palette.open") {
+  } else if (cmd.rfind("commands.", 0) == 0 || cmd == "palette.open") {  // OMN-011: commands.list, ...
     return HandleCommandBridge(cmd, args, callback);
   } else if (cmd.rfind("sidebar.", 0) == 0 || cmd == "frame.colors" || cmd == "window.stateTest" ||
              cmd == "window.noticeTest" || cmd == "window.macInputTest" || cmd == "window.macTabWindowsTest" ||
@@ -2901,7 +2911,15 @@ class WindowFeatureHost : public FeatureHost {
   explicit WindowFeatureHost(BrowserProfile* profile) : profile_(profile) {
     // TB-004: the bookmarks bar pref (Ctrl+Shift+B, the settings page) shows
     // or hides the bar in every window of the profile.
+    // KEY-002: the profile's custom shortcuts (synced per platform; read by
+    // every window's command registry, veyra_window_shortcuts.cc).
+    profile_->prefs().Register(commands::kShortcutsWinPref, std::string());
+    profile_->prefs().Register(commands::kShortcutsMacPref, std::string());
     prefs_observer_ = profile_->prefs().AddObserver([this](const std::string& key) {
+      if (key == commands::kShortcutsWinPref || key == commands::kShortcutsMacPref) {
+        for (VeyraWindow* w : Windows()) w->OnShortcutsChanged();
+        return;
+      }
       // TAB-008: hover cards / thumbnails turned off drop the pictures.
       if (key == settings::kHoverCardsKey || key == settings::kHoverThumbnailsKey) {
         for (VeyraWindow* w : Windows()) w->OnHoverPrefsChanged();

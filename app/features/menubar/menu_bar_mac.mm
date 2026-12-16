@@ -20,6 +20,7 @@
 #include "app/core/profile_hub.h"
 #include "app/core/veyra_window.h"
 #include "app/features/menubar/core/menu_model.h"
+#include "app/services/commands/shortcut_table.h"
 #include "include/cef_parser.h"
 #include "include/wrapper/cef_helpers.h"
 
@@ -112,6 +113,56 @@ int64_t Num(CefRefPtr<CefDictionaryValue> d, const char* key) {
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------------------------
+
+// The main menu (KEY-002). Command items match their key exactly: AppKit's own lookup can take ⌘T for an earlier item
+// on ⇧⌘T (Reopen Closed Tab) when the user gave ⌘T to a later one (Duplicate Tab). No key equivalents while
+// Settings > Keyboard shortcuts records a key, so ⌘T, ⌘C and the other keys the menu holds reach the recorder.
+@interface VeyraMainMenu : NSMenu
+@end
+
+namespace {
+
+constexpr NSEventModifierFlags kKeyMods =
+    NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl;
+
+// The command item (runCommand:) whose key and modifiers are exactly |event|'s; |other_mods| is set when a command
+// item has the same key with other modifiers.
+NSMenuItem* ExactCommandItem(NSMenu* menu, NSEvent* event, bool* other_mods) {
+  NSString* chars = event.charactersIgnoringModifiers.lowercaseString;
+  if (chars.length == 0) return nil;
+  for (NSMenuItem* item in menu.itemArray) {
+    if (item.submenu) {
+      if (NSMenuItem* found = ExactCommandItem(item.submenu, event, other_mods)) return found;
+      continue;
+    }
+    if (item.action != @selector(runCommand:) || item.keyEquivalent.length == 0) continue;
+    if (![item.keyEquivalent.lowercaseString isEqualToString:chars]) continue;
+    NSEventModifierFlags want = item.keyEquivalentModifierMask & kKeyMods;
+    if (![item.keyEquivalent isEqualToString:item.keyEquivalent.lowercaseString]) want |= NSEventModifierFlagShift;
+    if ((event.modifierFlags & kKeyMods) == want) return item;
+    *other_mods = true;
+  }
+  return nil;
+}
+
+}  // namespace
+
+@implementation VeyraMainMenu
+- (BOOL)performKeyEquivalent:(NSEvent*)event {
+  if (veyra::commands::ShortcutRecordingActive()) return NO;
+  if (event.type == NSEventTypeKeyDown) {
+    bool other_mods = false;
+    if (NSMenuItem* item = ExactCommandItem(self, event, &other_mods)) {
+      id target = item.target;
+      if ([target respondsToSelector:@selector(validateMenuItem:)] && ![target validateMenuItem:item]) return NO;
+      [item.menu performActionForItemAtIndex:[item.menu indexOfItem:item]];
+      return YES;
+    }
+    if (other_mods) return NO;  // Only a command on this key with other modifiers: not this key.
+  }
+  return [super performKeyEquivalent:event];
+}
+@end
 
 @interface VeyraMenuController : NSObject <NSMenuDelegate, NSMenuItemValidation>
 @property(nonatomic, strong) NSMutableArray<NSMenuItem*>* commandItems;
@@ -536,8 +587,13 @@ void AddItems(NSMenu* menu, const std::vector<Item>& items, bool* has_sections) 
 }  // namespace
 
 std::optional<commands::Chord> MenuShortcutFor(std::string_view command_id) {
-  // Today: the registry's macOS defaults. To follow the user's own shortcuts, ask the shortcut map here and call
-  // RefreshKeyEquivalents() when it changes (see menu_bar_mac.h).
+  // KEY-002: the keys in effect (the user's own included), from the table the windows publish
+  // (app/services/commands/shortcut_table.h); RefreshKeyEquivalents runs when it changes. A command without keys
+  // there has none here either. Before the first window published, and for items that are no command: the defaults.
+  if (commands::IsPublishedCommand(command_id)) {
+    const std::vector<commands::Chord> keys = commands::ShortcutsFor(command_id);
+    return keys.empty() ? std::nullopt : std::optional<commands::Chord>(keys.front());
+  }
   std::string key = DefaultShortcut(command_id);
   if (key.empty() && command_id.rfind("tab.select", 0) == 0) {
     // Go to tab 1..8 and the last tab: Cmd+1..Cmd+9 (registry: Mod+n).
@@ -562,7 +618,10 @@ void InstallMainMenu() {
   CEF_REQUIRE_UI_THREAD();
   if (!g_controller) g_controller = [[VeyraMenuController alloc] init];
   [g_controller.commandItems removeAllObjects];
-  NSMenu* bar = [[NSMenu alloc] initWithTitle:@"MainMenu"];
+  // KEY-002: the items follow the shortcuts in effect (observers run on the UI thread, the main thread here).
+  static const int observer = veyra::commands::AddShortcutsObserver([] { RefreshKeyEquivalents(); });
+  (void)observer;
+  NSMenu* bar = [[VeyraMainMenu alloc] initWithTitle:@"MainMenu"];
   for (const Menu& m : MainMenu()) {
     NSMenuItem* holder = [bar addItemWithTitle:Ns(m.title) action:nil keyEquivalent:@""];
     NSMenu* menu = [[NSMenu alloc] initWithTitle:Ns(m.title)];

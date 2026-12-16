@@ -43,10 +43,12 @@ is empty and Reopen Closed Tab is disabled (the list holds normal windows' tabs 
   `session.recentlyClosed`, `bookmarks.tree` / `bookmarks.children`) through
   `VeyraWindow::CallFeatureInActiveWindow`; a late answer for an older opening is dropped.
 - **Keys: one function.** Every command item's key equivalent comes from `menubar::MenuShortcutFor(id)`
-  (`menu_bar_mac.h`). Today it returns the commands registry's macOS defaults (`menu_model.cc DefaultShortcut`; the
-  e2e test compares every item with the registry's `palette.list`). To follow user-changed shortcuts: make
-  `MenuShortcutFor` ask the shortcut map (e.g. `commands::ShortcutFor(id)` on the Mac platform) and call
-  `menubar::RefreshKeyEquivalents()` from the map's change notification (main thread); nothing else changes.
+  (`menu_bar_mac.h`): the keys in effect, the user's own included (KEY-002: `commands::ShortcutsFor(id)`, the table
+  the windows publish, docs/bridge/commands.md); the registry's macOS defaults (`menu_model.cc DefaultShortcut`) only
+  before the first window published and for items that are no command. `RefreshKeyEquivalents()` runs from the table's
+  change notification (main thread). While Settings > Keyboard shortcuts records a key (`ShortcutRecordingActive()`),
+  the main menu takes no key equivalents, so ⌘T, ⌘C... reach the recorder. The e2e test compares every item with the
+  registry's `palette.list`.
 - **A shortcut fires once.** Veyra's window handles its own keys first (`OnPreKeyEvent`, or `OnKeyEvent` for keys the
   page may take); CEF hands only unhandled keys to `[NSApp mainMenu] performKeyEquivalent:`, so a key runs either in
   the window or through the menu, never both. Checked end to end with ⌘T / ⌘W, page and palette in front.

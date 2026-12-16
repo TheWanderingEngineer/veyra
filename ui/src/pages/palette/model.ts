@@ -42,6 +42,8 @@ export interface Command {
   category: string;
   keywords: string;
   keys: string[];
+  /** The same keys as key strings ("Ctrl+Shift+P"), to match key events (KEY-002: custom shortcuts). */
+  specs: string[];
   palette: boolean;
 }
 
@@ -78,6 +80,7 @@ export async function loadListing(): Promise<Listing> {
       category: str(c.category, 60),
       keywords: str(c.keywords, 400),
       keys: list(c.keys).map((k) => str(k, 40)).filter(Boolean),
+      specs: list(c.specs).map((k) => str(k, 40)).filter(Boolean),
       palette: c.palette !== false,
     });
   }
@@ -278,6 +281,9 @@ export function rankRows(rows: Row[], q: string, limit = 60): Row[] {
   ];
   return rank(rows, q, fields, (r) => r.boost).slice(0, limit);
 }
+
+/** The current keys of command |id| as key strings (KEY-002: the user may have changed them). */
+export const specsOf = (listing: Listing, id: string): string[] => listing.commands.find((x) => x.id === id)?.specs ?? [];
 
 /** KEY-007: every command with a shortcut, grouped by category, filtered by |q|. */
 export function shortcutGroups(listing: Listing, q: string): { category: string; rows: Command[] }[] {
