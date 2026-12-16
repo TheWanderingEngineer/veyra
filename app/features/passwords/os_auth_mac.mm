@@ -26,6 +26,31 @@ const char* ReauthPlatform() { return "mac"; }
 
 void* ForegroundWindowOfThisProcess() { return nullptr; }
 
+uint64_t ReauthLockEpoch() {
+  // Watched from the first call on (the first re-authentication): a grace that began before cannot be older than
+  // the observers. Main thread (CEF's UI thread on macOS); never removed (process lifetime).
+  static uint64_t epoch = 0;
+  static bool watching = false;
+  if (!watching) {
+    watching = true;
+    void (^bump)(NSNotification*) = ^(NSNotification* note) {
+      (void)note;
+      ++epoch;
+    };
+    NSNotificationCenter* ws = [[NSWorkspace sharedWorkspace] notificationCenter];
+    for (NSNotificationName name : @[ NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
+                                       NSWorkspaceSessionDidResignActiveNotification ]) {
+      [ws addObserverForName:name object:nil queue:[NSOperationQueue mainQueue] usingBlock:bump];
+    }
+    // The lock screen (also the screensaver asking for the password): a distributed notification.
+    [[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"com.apple.screenIsLocked"
+                                                                 object:nil
+                                                                  queue:[NSOperationQueue mainQueue]
+                                                             usingBlock:bump];
+  }
+  return epoch;
+}
+
 AuthResult AuthenticateUser(void* parent, const std::string& reason_utf8) {
 #if VEYRA_TEST_HOOKS
   // Never the owner's real prompt in a test run on the build Mac.

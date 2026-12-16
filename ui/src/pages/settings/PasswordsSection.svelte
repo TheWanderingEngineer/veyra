@@ -8,6 +8,7 @@
   import { onMount, tick } from 'svelte';
   import Slider from '../../lib/controls/Slider.svelte';
   import Switch from '../../lib/controls/Switch.svelte';
+  import Segmented from '../../lib/controls/Segmented.svelte';
   import StatePanel from '../../components/feedback/StatePanel.svelte';
   import { hueBucket, monogram } from '../../lib/url';
   import type { SectionProps } from './sections';
@@ -18,12 +19,14 @@
     filterEntries,
     GEN_MAX,
     GEN_MIN,
+    GRACE_OPTIONS,
     groupBySite,
     healthOf,
     importSummary,
     passwords,
     type Entry,
     type HealthFilter,
+    type SettingsPatch,
     type Status,
   } from './passwordsApi';
 
@@ -103,7 +106,7 @@
 
   // ------------------------------------------------------------------ settings
 
-  async function setSettings(patch: { offerToSave?: boolean; generatorLength?: number; generatorSymbols?: boolean }): Promise<void> {
+  async function setSettings(patch: SettingsPatch): Promise<void> {
     try {
       status = await passwords.setSettings(patch);
     } catch (e) {
@@ -312,7 +315,7 @@
     </div>
   {/if}
 
-  {#if show('passwords-offer') || show('passwords-generator')}
+  {#if show('passwords-offer') || show('passwords-reauth') || show('passwords-generator')}
     <div class="card">
       {#if show('passwords-offer')}
         <div class="row" id="passwords-offer">
@@ -321,6 +324,26 @@
             <span class="hint">After you sign in to a site, Veyra asks whether to save the password. Never in private windows.</span>
           </div>
           <Switch id="pw-offer" checked={s.offerToSave} onchange={(e) => setSettings({ offerToSave: e.currentTarget.checked })} />
+        </div>
+      {/if}
+      {#if show('passwords-reauth') && s.reauth !== 'none'}
+        <div class="row" id="passwords-reauth">
+          <div class="text">
+            <span class="label" id="pw-grace-label">Ask again after</span>
+            <span class="hint">
+              {s.reauth === 'mac' ? 'Touch ID or your Mac password' : 'Windows Hello or your Windows password'} confirms it's you
+              before a password is shown, copied, changed or exported. One confirmation counts this long{s.reauth === 'mac'
+                ? ', until the screen locks or the Mac sleeps'
+                : ''}.
+            </span>
+          </div>
+          <Segmented
+            name="pw-grace"
+            labelledby="pw-grace-label"
+            options={GRACE_OPTIONS}
+            value={s.reauthGraceMinutes}
+            onchange={(v) => setSettings({ reauthGraceMinutes: v })}
+          />
         </div>
       {/if}
       {#if show('passwords-generator')}

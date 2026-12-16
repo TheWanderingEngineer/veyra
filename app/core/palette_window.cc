@@ -5,6 +5,7 @@
 #include "app/core/internal_pages.h"
 #include "app/core/ui_scheme.h"
 #include "app/core/veyra_window.h"
+#include "app/features/taskmanager/process_report.h"
 #include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
 #include "include/cef_parser.h"
@@ -209,16 +210,19 @@ CefRefPtr<CefWindow> PaletteWindow::GetParentWindow(CefRefPtr<CefWindow> window,
 void PaletteWindow::OnBrowserCreated(CefRefPtr<CefBrowserView> browser_view,
                                      CefRefPtr<CefBrowser> browser) {
   browser_ = browser;
+  process_report::RegisterUiBrowser(browser, "Command palette");  // MEM-007
 }
 
 bool PaletteWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                              CefRefPtr<CefFrame> frame,
                                              CefProcessId source_process,
                                              CefRefPtr<CefProcessMessage> message) {
+  if (source_process == PID_RENDERER && process_report::HandleReply(browser, frame, message)) return true;
   return router_->OnProcessMessageReceived(browser, frame, source_process, message);
 }
 
 void PaletteWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  process_report::UnregisterUiBrowser(browser);
   router_->OnBeforeClose(browser);
   browser_ = nullptr;
   if (window_) window_->Close();

@@ -313,6 +313,13 @@ const std::vector<VeyraWindow::WindowCommand>& VeyraWindow::WindowCommands() {
          if (Tab* t = w.ActiveTab(); t && t->browser) t->browser->GoForward();
          return true;
        }},
+      // Home and Save page as (menu bar, UI-051; app/core/veyra_window_macnative.cc).
+      {{.id = "nav.home", .title = "Home", .category = "Navigation", .keywords = "start new tab page",
+        .win_keys = {"Alt+Home"}, .mac_keys = {"Cmd+Shift+H"}},
+       [](W& w) { return w.GoHome(); }},
+      {{.id = "page.saveAs", .title = "Save page as", .category = "Page", .keywords = "download mhtml html file",
+        .keys = {"Mod+S"}, .page_first = true},
+       [](W& w) { return w.SavePageAs(); }},
       {{.id = "page.reload", .title = "Reload", .category = "Page", .keywords = "refresh",
         .keys = {"Mod+R"}, .win_keys = {"F5", "Ctrl+R"}},
        [](W& w) {

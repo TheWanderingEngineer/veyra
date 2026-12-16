@@ -9,6 +9,7 @@
 #include "app/core/veyra_app.h"
 #include "app/features/ambient/youtube_host_window.h"
 #include "app/features/feature.h"
+#include "app/features/taskmanager/process_report.h"
 #include "app/features/translate/core/model_catalog.h"
 #include "app/features/translate/translation_models.h"
 #include "app/services/update/json.h"
@@ -274,6 +275,7 @@ void TranslateEngine::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
   browser_ = browser;
   starting_ = false;
+  process_report::RegisterUiBrowser(browser, "Translation engine");  // MEM-007
   if (verbose_) LOG(WARNING) << "TRNENGINE browser created";
   if (users_ == 0) Close();
 }
@@ -283,8 +285,14 @@ bool TranslateEngine::DoClose(CefRefPtr<CefBrowser> browser) {
   return true;
 }
 
+bool TranslateEngine::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                                               CefProcessId source_process, CefRefPtr<CefProcessMessage> message) {
+  return source_process == PID_RENDERER && process_report::HandleReply(browser, frame, message);
+}
+
 void TranslateEngine::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
+  process_report::UnregisterUiBrowser(browser);
   if (verbose_) LOG(WARNING) << "TRNENGINE closed";
   browser_ = nullptr;
   page_ready_ = false;

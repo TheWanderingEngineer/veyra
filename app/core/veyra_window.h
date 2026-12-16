@@ -46,6 +46,7 @@
 #include "app/core/tabs/tab_undo.h"
 #include "app/core/window_layout.h"
 #include "app/features/feature.h"
+#include "app/features/menubar/core/menu_model.h"
 #include "app/platform/tab_host.h"
 #include "app/platform/window_frame.h"
 #include "app/services/commands/command_registry.h"
@@ -167,6 +168,45 @@ class VeyraWindow : public CefWindowDelegate,
   // window can show it.
   static bool ShowAppNotice(const Notice& notice);
   static void HideAppNotice(const std::string& id);
+  // ---- Task manager (MEM-007), macOS menu bar (UI-051) and trackpad swipe (OSM-002):
+  // app/core/veyra_window_macnative.cc. UI thread.
+  // Every live page browser of every window: tabs with a browser (asleep ones have none) and sidebars.
+  struct PageBrowser {
+    CefRefPtr<CefBrowser> browser;
+    bool is_tab = false;  // else the window's sidebar
+    int tab_id = 0;
+    int window_id = 0;
+    bool is_private = false;
+    bool active = false;  // the active tab of its window
+    bool can_go_back = false;
+    bool can_go_forward = false;
+    std::string title;
+    std::string url;
+    std::string favicon;
+  };
+  static std::vector<PageBrowser> PageBrowsers();
+  // Brings tab |tab_id| of any window to the front (its window too). False if unknown.
+  static bool ActivateTabAnywhere(int tab_id);
+  // The most recently active window: its state for the menu bar, and its tabs (id, title, active) for the Window
+  // menu. False (state "no window") if none is open.
+  struct MenuTab {
+    int id = 0;
+    std::string title;
+    std::string url;
+    bool active = false;
+  };
+  static bool MenuBarState(menubar::State* state, std::vector<MenuTab>* tabs);
+  // A feature's bridge command (bookmarks.tree, history.search, session.recentlyClosed, ...) as the sidebar of the
+  // most recently active window sends it; |done|(ok, JSON reply) later on the UI thread. False if no window or no
+  // feature has the command.
+  static bool CallFeatureInActiveWindow(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                                        std::function<void(bool ok, const std::string& json)> done);
+  // Opens |url| (any URL Veyra itself chose: a bookmark, a history entry) in the most recently active window: a new
+  // foreground tab or the active tab. False if there is no window.
+  static bool OpenInActiveWindow(const std::string& url, bool new_tab);
+  // Commands nav.home and page.saveAs (veyra_window_commands.cc).
+  bool GoHome();
+  bool SavePageAs();
 
   // CefWindowDelegate
   void OnWindowCreated(CefRefPtr<CefWindow> window) override;

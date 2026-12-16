@@ -232,12 +232,19 @@ open -n out/mac-arm64-dev/app/Release/Veyra.app --args \
   the window moves: `--veyra-sidebarnav-test=setup|verify` exit 0 (history menus, press-and-hold, Esc, dismissal
   reasons press / escape / deactivate / bounds). Since the input fix the test's press also reaches the page
   (`page-press-reaches-page`, as on Windows).
-- Menu bar (`main_mac.mm`): Veyra (About Veyra with the bundle icon, Settings… Cmd+,, Services, Hide, Quit Cmd+Q),
-  File (new tab/window/private window, close tab/window, print), Edit (undo/redo, cut/copy/paste, select all, find),
-  View (reload, zoom, sidebar, developer tools, full screen), Window (minimize, zoom, window list). Checked with
-  posted keys: Cmd+, opens Settings, typing then Cmd+A selects all and Cmd+Z undoes in a page's text field, Cmd+Q
-  and Cmd+Shift+W (last window) quit with exit 0. Copy/paste were not exercised (the build Mac's clipboard is the
-  owner's).
+- Menu bar (0.4.0, `app/features/menubar/`, `docs/bridge/menubar.md`): Veyra, File, Edit, View, History, Bookmarks,
+  Profiles, Tab, Window and Help, built from one model (`core/menu_model.cc`), enabled and checked from the key
+  Veyra window's state, the same with Alloy and `--veyra-chrome-tabs`. `tests/mac/menubar_e2e_mac.sh` (both tab
+  styles, 44 checks each through `--veyra-menubar-test`): every item's validation, no duplicates, invoking items,
+  key equivalents firing once. The test Mac cannot bring Veyra to the front, so keys are dispatched to the window
+  and the main menu as AppKit would, not posted to the app's queue. Earlier checks (posted keys): Cmd+, opens
+  Settings, typing then Cmd+A selects all and Cmd+Z undoes in a page's text field, Cmd+Q and Cmd+Shift+W (last
+  window) quit with exit 0. Copy/paste were not exercised (the build Mac's clipboard is the owner's).
+- Swipe between pages (0.4.0, `app/features/gestures/`, `docs/bridge/gestures.md`): two-finger sideways swipe over the
+  page goes Back / Forward with an arrow that follows the fingers; `tests/mac/gestures_e2e_mac.sh` (15 checks, posted
+  scroll events with phases through `--veyra-gestures-test`). Task manager `tests/taskmanager/taskmanager_e2e_mac.sh`
+  (40 checks, numbers against footprint / ps); Touch ID re-authentication policy `tests/passwords/reauth_e2e_mac.sh`
+  (the real prompt needs a person).
 - App icon: `app/mac/veyra.icns` built from the Fold PNGs (`branding/png`, 16-1024 px, `iconutil`).
 - Offline indicator (UI-042): `nw_path_monitor`; `network.status` reports `{online: true, known: true}`, and
   `{online: false}` with the sidebar's "Offline" pill when only an absent interface type is watched.

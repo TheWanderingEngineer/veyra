@@ -28,6 +28,7 @@
 #include "app/core/url_input.h"
 #include "app/core/veyra_app.h"
 #include "app/features/settings/core/settings_schema.h"
+#include "app/features/taskmanager/process_report.h"
 #include "app/services/prefs/prefs.h"
 #include "app/services/util/utf8_path.h"
 #include "include/base/cef_logging.h"
@@ -1830,6 +1831,8 @@ bool VeyraWindow::OnProcessMessageReceived(
     CefRefPtr<CefFrame> frame,
     CefProcessId source_process,
     CefRefPtr<CefProcessMessage> message) {
+  // MEM-007: a renderer's process id for the task manager (tabs and sidebars).
+  if (source_process == PID_RENDERER && process_report::HandleReply(browser, frame, message)) return true;
   // TAB-005: a frame of a tab started or stopped playing audible media
   // (app/core/tab_audio_renderer.cc).
   if (message->GetName() == tabs::kAudioMessage) {
