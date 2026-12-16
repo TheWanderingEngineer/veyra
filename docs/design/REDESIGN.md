@@ -52,7 +52,7 @@ Roles, each `light-dark(light, dark)`; neutrals are Ink and Paper with a breath 
 | `--border` / `-strong` | ink 9 % / 15 % | paper 8 % / 14 % | hairlines |
 | `--text-primary` | `#14131b` | `#f1f1f6` | 16:1 on the window |
 | `--text-secondary` | `#5d5c6c` | `#a3a2b3` | 6:1 |
-| `--text-tertiary` | `#7f7e8e` | `#7d7c8c` | 3.6:1+, decoration and repeated hints only |
+| `--text-tertiary` | `#6e6d7d` | `#908fa0` | 4.5:1+ on every sheet (0.4.0: was 3.6:1, now AA everywhere) |
 | `--accent` | Indigo `#4b3fd1` | Iris `#a49bff` | active marker, focus, primary action |
 | `--accent-soft` | indigo 10 % | iris 16 % | selected washes, chips |
 | `--danger` / `--success` / `--warning` | `#c4281c` / `#18763a` / `#9a5b00` | `#ff8f85` / `#81c995` / `#e8b45c` | states |
@@ -83,6 +83,35 @@ much of the accent's hue the window and sheets carry).
 - **Untouched**: the Fold logo and app icon (THM-011), the New Tab live backgrounds, the private tint (THM-010,
   still laid over the palette), forced colors.
 - The translate card follows it too (TRN-006, `cfg.look`).
+
+### Themes (THM-007, 0.4.0)
+
+Settings → Appearance → Theme. A theme owns the neutrals and the ink; the accent stays the user's choice on top of
+it (its own, System, a preset or Custom), so every theme combines with every palette and gradient above.
+`ui/src/lib/themes.ts` holds them (data only, `docs/bridge/themes.md`), each with a light and a dark face:
+
+| Theme | Character | Accent (light / dark) |
+|---|---|---|
+| Veyra | ink and paper with a breath of indigo (the table above) | Indigo / Iris |
+| Porcelain | white sheets on a cool white window, graphite ink | cobalt |
+| Fjord | cool blue-grey, like water under a winter sky | glacier blue |
+| Sandstone | warm linen and paper, sepia ink | terracotta |
+| Sage | soft green-grey, calm | eucalyptus |
+| Nightfall | deep ink-blue nights, brass in the day | gold / brass |
+| Onyx | pure greys, no hue at all | ink (black / white) |
+| Contrast | black on white and white on black, strong hairlines (7:1 text) | deep blue / sky |
+
+- **What a theme sets**: window, sheets, menus, the active tab's sheet, three text strengths, its accent and the
+  text on it, hairline strength. Washes, hairlines, disabled text and skeletons come from the theme's ink at low
+  strength (`public/palette.css`); danger, success and warning are Veyra's, moved in lightness until they read.
+- **Contrast**: `ui/tests/themes.test.mjs` checks every pair of every theme with every accent a user can combine
+  with it (more than 5000 pairs): text 4.5:1 on every sheet (7:1 on Contrast), accent 4.5:1, focus ring 3:1,
+  status colors 4.5:1.
+- **System accent** (THM-004): the OS accent (Windows personalization, macOS accent color) derived with the same
+  OKLCH math in the browser (`core/accent_derive.cc`) and followed live.
+- **Density** (UI-008): Compact (default, rows 32 px) or Comfortable (rows and controls 36 px, menu rows 34 px).
+- **First paint**: like palettes, the browser serves a theme as attributes on `<html>`, so no frame shows the
+  wrong theme.
 
 ## 4. Space, radius, elevation
 
@@ -120,6 +149,14 @@ transitions and Web Animations share the same physics.
   where they are, list moves are FLIP from the current visual place.
 - **Reduced motion** (OS setting, ANI-004): movement becomes a 110 ms fade or nothing; the new tab scenes hold a
   still frame.
+- **Submenus** (UI-052, 0.4.0): the open item stays lit in the accent with a 2 px accent edge toward its flyout;
+  the flyout grows out of that row (scale 96 % from the row's middle) and carries a matching accent pip on its
+  edge, so the two read as one bridge.
+- **Quick Wheel** (UI-060, 0.4.0): no beam or arrow. The selected wedge, a slim bridge with concave sides from the
+  hub's rim and a crisp lit arc of the rim are one layer in one radial light (no seams), turned to the new wedge
+  by a compositor transform with `--ease-out` (170 ms), so the ring is never repainted while the selection moves.
+- **Top chrome** (UI-001, 0.4.0): the navigation row is 34 px (was 36) and the address field sits 6 px above the
+  tab list (was 8).
 
 ## 6. Sound
 

@@ -205,6 +205,16 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Real WireGuard servers | Tested against the BoringTun-based test peer only (the same protocol code Cloudflare WARP uses), not yet against a commercial server or kernel WireGuard | First live test with a provider's .conf needs a human | VPN |
 | Network changes | The engine notices sleep/wake itself; a Wi-Fi/Ethernet switch while awake, or a server that went away, is noticed when requests get no answer (handshake after 5 s, `down` after ~10 s) unless the browser sends network_changed | Up to ~10 s of failing requests after a network switch if the browser does not tell the engine | VPN |
 
+## Themes, density, motion (THM-007, THM-004, UI-008, UI-052; 0.4.0)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Older Veyra on another device | A synced palette with a theme uses keys (th, px*, py*, ...) that 0.3.x does not know: an older device refuses that value and keeps its own colors | Themes reach a device once it runs 0.4.0 | THM-007, SYNC |
+| Page context menus | The page's right-click menu is Chromium's native menu (CTX-001): it follows light/dark but not the theme's colors, and has no submenu link | Native look there | THM-007, UI-052 |
+| System accent changes | Watched live (Windows WM_DWMCOLORIZATIONCOLORCHANGED / WM_SETTINGCHANGE, macOS NSSystemColorsDidChangeNotification); not changed by hand while a test ran | First human check pending | THM-004 |
+| Native first-paint colors | The window strip and tab area paint Veyra's own window color (finish constants) until the sidebar reports the theme's, as with palettes | A theme with a very different window color can show Veyra's for a moment at window open | THM-007 |
+| Comfortable density, nav row | The navigation row keeps 34 px in Comfortable (the Mac's traffic lights are centred on it) | Only rows, controls and menus grow | UI-008 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).
