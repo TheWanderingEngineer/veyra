@@ -395,7 +395,12 @@ for (let i = 0; i < 50; i++) {
   if (ready && (await waitClosed())) loopOk++;
 }
 await sleep(3000);
-const m1 = memory();
+let m1 = memory();
+// Renderer processes of closed pages end on their own time (a busy machine: seconds).
+for (let i = 0; i < 20 && m0 && m1 && m1.processes > m0.processes + 1; i++) {
+  await sleep(1000);
+  m1 = memory();
+}
 const end = await st();
 times.sort((a, b) => a - b);
 info(`open → ready: median ${times[25]} ms, p95 ${times[47]} ms`);
