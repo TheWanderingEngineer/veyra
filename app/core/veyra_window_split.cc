@@ -46,6 +46,9 @@
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 #include "veyra_build_config.h"
+#if VEYRA_TEST_HOOKS
+#include "app/platform/page_test.h"  // split.clickTest (macOS)
+#endif
 
 namespace veyra {
 namespace {
@@ -705,7 +708,23 @@ bool VeyraWindow::HandleSplitCommand(const std::string& cmd, CefRefPtr<CefDictio
     }
     const Tab* tab = FindTabById(*pane == 0 ? pair->first : pair->second);
     if (!tab || !tab->browser) return fail(409, "pane has no page");
+#if defined(OS_MAC)
+    // macOS: a click (posted NSEvents) at the middle of the pane, as mac_input / linkopen do; it lands
+    // in the pane's view (Alloy) or the pane's own child window (Chrome style).
+    if (!tab_container_ || !tab_area_ || !window_) return fail(409, "no window");
+    const CefSize size = tab_container_->size();
+    const int overlay = TabOverlayPx();
+    const window::SplitGeometry g = window::LayoutSplit(window::Rect{-overlay, 0, size.width + overlay, size.height},
+                                                        pair->ratio, pair->vertical, DeviceScale());
+    const window::Rect& r = *pane == 0 ? g.first : g.second;
+    const CefRect area = ClientRectPx(tab_area_);
+    const CefWindowHandle top = window_->GetWindowHandle();
+    platform::ActivateOwnWindowForTest(top);
+    platform::PostClickToOwnWindow(top, CefPoint(area.x + r.x + r.width / 2, area.y + r.y + r.height / 2));
+    return ok(true);
+#else
     return ok(platform::PostTestInputToTabWindow(tab->browser->GetHost()->GetWindowHandle()));
+#endif
   }
 #endif
   return false;
