@@ -521,9 +521,16 @@ async function ringRun(p, id, what, verify) {
 }
 const lastReport = async (prefix) => (await state()).reports.filter((r) => r.startsWith(prefix)).pop() || '';
 
+// PG-007: Screenshot opens the screenshot tool over the page (tests/screenshot covers the tool); Esc closes it.
 await ringRun(blank, 'screenshot', 'page: Screenshot', async () => {
-  const r = await until(async () => (await lastReport('clipboard-image=')) || null, 4000);
-  check(!!r && Number(r.split('=')[1]) > 1000, 'page: Screenshot puts a PNG on the clipboard', r);
+  const t = await until(async () => (await targets()).find((x) => x.type === 'page' && x.url.startsWith('veyra://screenshot/')), 6000);
+  check(!!t, 'page: Screenshot opens the screenshot tool');
+  if (!t) return;
+  const o = await connect(t);
+  await until(() => o.js("document.documentElement.dataset.ready === '1'"), 4000);
+  await o.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' });
+  o.close();
+  check(!!(await until(async () => !(await targets()).some((x) => x.url.startsWith('veyra://screenshot/')), 4000)), 'page: Esc closes the screenshot tool');
 });
 await ringRun(blank, 'newTab', 'page: New tab', async () => {
   const st = await state();

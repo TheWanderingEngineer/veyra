@@ -47,9 +47,10 @@ class WelcomeFeature : public Feature {
 #if VEYRA_TEST_HOOKS
     CefRefPtr<CefCommandLine> cl = CefCommandLine::GetGlobalCommandLine();
     allowed_ = cl->HasSwitch("veyra-welcome-test");
-    if (allowed_ && cl->GetSwitchValue("veyra-welcome-test").ToString() == "force") prefs.Set(kStatePref, "pending");
+    if (allowed_ && cl->GetSwitchValue("veyra-welcome-test").ToString() == "force") prefs.Set(kStatePref, std::string("pending"));
 #endif
-    if (prefs.GetString(kStatePref).empty()) {
+    // Test builds without the switch decide nothing (the profile then looks like one from before this version).
+    if (allowed_ && prefs.GetString(kStatePref).empty()) {
       prefs.Set(kStatePref, std::string(prefs.WasNew() ? "pending" : "existing"));
     }
   }

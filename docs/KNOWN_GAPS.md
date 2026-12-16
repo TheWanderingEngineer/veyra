@@ -205,6 +205,18 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Real WireGuard servers | Tested against the BoringTun-based test peer only (the same protocol code Cloudflare WARP uses), not yet against a commercial server or kernel WireGuard | First live test with a provider's .conf needs a human | VPN |
 | Network changes | The engine notices sleep/wake itself; a Wi-Fi/Ethernet switch while awake, or a server that went away, is noticed when requests get no answer (handshake after 5 s, `down` after ~10 s) unless the browser sends network_changed | Up to ~10 s of failing requests after a network switch if the browser does not tell the engine | VPN |
 
+## Screenshot tool, import, welcome (PG-007, IMP-001..003, ONB-001; 0.4.0)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Full-page pictures have a size limit | At most 16384 px per side and 120 M pixels (memory); a longer page keeps its top part and the editor says so | Very long pages (infinite feeds) are cut | PG-007 |
+| Full page renders the page once more | captureBeyondViewport lays the page out at its full height for the capture: pages that load content on scroll or size themselves to the window can look different from scrolling through them; fixed headers appear once, at the top | Rarely a part is missing or shaped differently | PG-007 |
+| No scrolling while picking | The overlay shows the frozen visible page; Element and Region pick on it (an element partly off screen is captured whole) | A region larger than the window: use Full page and crop | PG-007 |
+| Import: Chrome, Edge and Brave only | Firefox and Safari keep their data in other formats; not read | Bookmarks from them: export an HTML file and import it in the Bookmarks page (BMK-004) | IMP-001 |
+| Import: no passwords, cookies or open tabs | Passwords are never read from another browser (encrypted with the user's OS keys): the CSV export guide is offered instead. Open tabs, sessions, cookies and extensions are not imported | Passwords take a CSV export; tabs must be reopened | IMP-002 |
+| Import undo lasts while Veyra runs | The undo token is kept in memory; after a restart the imported folder can still be deleted by hand (it goes to Recently deleted) | — | IMP-003 |
+| Welcome only for new profiles | Profiles that existed before 0.4.0 never see it; Settings → About → Welcome tour opens it | — | ONB-001 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).

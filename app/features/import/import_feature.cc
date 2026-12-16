@@ -135,6 +135,8 @@ class ImportFeature : public Feature {
   void HandleCommand(const BridgeRequest& request, BridgeCallback callback) override {
     if (!host_) return ReplyError(callback, 503, "import is not available");
     if (request.is_private) return ReplyError(callback, 403, "not from a private window");
+    // The sidebar may call any command; imports read other browsers' files: only the two pages that offer them.
+    if (request.page_host != "settings" && request.page_host != "welcome") return ReplyError(callback, 403, "forbidden");
     if (request.cmd == "import.detect") return Detect(callback);
     if (request.cmd == "import.run") return Run(request, callback);
     if (request.cmd == "import.undo") return Undo(request, callback);
