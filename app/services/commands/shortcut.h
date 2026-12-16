@@ -84,9 +84,25 @@ inline constexpr int kOem6 = 0xDD;  // "]"
 // modifiers.
 std::optional<Chord> ParseChord(std::string_view text, Platform platform);
 
-// Display text: Windows "Ctrl+Shift+T", macOS "⇧⌘T" (Apple order ⌃⌥⇧⌘,
-// arrows as ←→↑↓). Empty for an invalid chord.
+// Display text: Windows "Ctrl+Alt+Shift+T" (Windows order Ctrl, Alt,
+// Shift), macOS "⇧⌘T" (Apple order ⌃⌥⇧⌘, arrows as ←→↑↓). Empty for an
+// invalid chord.
 std::string FormatChord(const Chord& chord, Platform platform);
+
+// The chord as a key string ParseChord reads back on |platform|:
+// "Ctrl+Alt+Shift+PageUp", "Cmd+Shift+[", "F6" (stored custom shortcuts,
+// KEY-002; the UI matches key events with it). Empty for an invalid chord or
+// a key ParseChord does not know.
+std::string ChordSpec(const Chord& chord, Platform platform);
+
+// The aria-keyshortcuts form: "Control+Shift+T", "Meta+Alt+ArrowLeft".
+std::string AriaChord(const Chord& chord, Platform platform);
+
+// True for a key ParseChord can name (what the shortcut recorder accepts).
+bool IsBindableKey(int key);
+// True for a modifier key's own code (Shift, Ctrl, Alt, the Windows / Cmd
+// keys): a recorder waits for the key that comes with it.
+bool IsModifierKey(int key);
 
 // The chord of a key-down event. |ctrl|/|shift|/|alt|/|meta| are the event's
 // modifier flags (EVENTFLAG_CONTROL_DOWN, ... ; meta = EVENTFLAG_COMMAND_DOWN).

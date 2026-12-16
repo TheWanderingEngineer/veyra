@@ -102,6 +102,7 @@ set(VEYRA_CORE_SRCS
   core/veyra_window_tabsplus.cc
   core/veyra_window_undo.cc
   core/veyra_window_ghost.cc
+  core/veyra_window_shortcuts.cc
   core/window_layout.cc
   core/window_layout.h
   platform/memory_pressure.h

@@ -762,6 +762,37 @@ class VeyraWindow : public CefWindowDelegate,
   void HandlePaletteCommand(const std::string& cmd,
                             CefRefPtr<CefDictionaryValue> args,
                             CefRefPtr<Callback> callback);
+  // KEY-002 / OMN-011 (app/core/veyra_window_shortcuts.cc): custom shortcuts
+  // (Settings > Keyboard shortcuts: shortcuts.*), the shortcut recorder, the
+  // address bar's commands (commands.list / openSettings) and page actions.
+  bool HandleShortcutsBridge(const std::string& cmd, CefRefPtr<CefDictionaryValue> args, int tab_id,
+                             CefRefPtr<Callback> callback);
+  bool HandleCommandListBridge(const std::string& cmd, CefRefPtr<CefDictionaryValue> args,
+                               CefRefPtr<Callback> callback);
+  CefRefPtr<CefDictionaryValue> CommandListData();
+  CefRefPtr<CefDictionaryValue> ShortcutCheckData(const std::string& id, const commands::Chord& chord);
+  // True when the key belongs to an open shortcut recorder (OnPreKeyEvent).
+  bool RecordShortcutKey(CefRefPtr<CefBrowser> browser, const CefKeyEvent& event);
+  void EndShortcutRecording(const std::string& reply);
+  // The profile's shortcuts changed (pref observer): rebuilt at next use.
+  void OnShortcutsChanged();
+  // ApplyActivation: the active window publishes its shortcuts (menu bar);
+  // a window losing the focus ends its recorder.
+  void OnShortcutsActivation(bool active);
+  void PublishShortcuts();
+  commands::CustomShortcuts CustomShortcutsNow();
+  bool CopyPageLink(bool clean);
+  bool OpenPageInPrivateWindow();
+  bool ClearActiveSiteData();
+  struct ShortcutRecorder {
+    CefRefPtr<Callback> callback;
+    int tab_id = 0;
+    std::string command_id;
+    uint64_t generation = 0;
+  };
+  ShortcutRecorder shortcut_recorder_;
+  uint64_t shortcut_record_generation_ = 0;
+  bool shortcuts_dirty_ = false;
   void OpenPalette(int mode);  // PaletteWindow::Mode as int.
   bool SelectTab(int index);   // 0-based among open tabs; -1 = last.
   bool SelectAdjacentTab(int delta);

@@ -1,6 +1,9 @@
 #include "app/services/commands/command_registry.h"
 
 #include <algorithm>
+#include <utility>
+
+#include "app/services/commands/custom_shortcuts.h"
 
 namespace veyra::commands {
 
@@ -46,10 +49,41 @@ AddResult Registry::Add(CommandSpec spec, std::string owner) {
       command.chords.push_back(*chord);
     }
   }
+  command.default_chords = command.chords;
   command.spec = std::move(spec);
   command.owner = std::move(owner);
   commands_.push_back(std::move(command));
   return result;
+}
+
+void Registry::ApplyCustom(const CustomShortcuts& custom) {
+  if (custom.empty()) return;
+  // 1. Custom commands get exactly their keys.
+  std::vector<std::pair<Chord, const std::string*>> taken;  // Chord -> the custom command's id.
+  const auto holder = [&taken](const Chord& chord) -> const std::string* {
+    for (const auto& [c, id] : taken) {
+      if (c == chord) return id;
+    }
+    return nullptr;
+  };
+  for (Command& c : commands_) {
+    const std::vector<Chord>* keys = custom.Find(c.spec.id);
+    if (!keys) continue;
+    c.custom = true;
+    c.chords.clear();
+    for (const Chord& chord : *keys) {
+      if (const std::string* first = holder(chord)) {
+        conflicts_.push_back({chord, *first, c.spec.id});
+        continue;
+      }
+      c.chords.push_back(chord);
+      taken.emplace_back(chord, &c.spec.id);
+    }
+  }
+  // 2. Defaults of the other commands give way to them.
+  for (Command& c : commands_) {
+    if (!c.custom) std::erase_if(c.chords, [&](const Chord& chord) { return holder(chord) != nullptr; });
+  }
 }
 
 const Command* Registry::Find(std::string_view id) const {
