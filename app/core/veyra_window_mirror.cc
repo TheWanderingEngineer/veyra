@@ -195,7 +195,7 @@ void VeyraWindow::CloseTabKeepWindow(int tab_id) {
   if (!InAnyStrip(tab_id) || closing_) return;  // WS-002: any space.
   int open = 0;
   for (const auto& t : tabs_) open += t->closing ? 0 : 1;
-  if (open <= 1 || strip_.ClosingClosesWindow({tab_id})) {
+  if (open <= 1 || (strip_.Contains(tab_id) && strip_.ClosingClosesWindow({tab_id}))) {  // WS-002: shown space.
     // The window stays: a new tab page (in the background) takes the last place.
     NewTabOptions options;
     options.activate = false;
