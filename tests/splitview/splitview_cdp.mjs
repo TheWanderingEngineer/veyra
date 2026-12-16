@@ -310,7 +310,7 @@ if (!mac) {
     }, 8000), 'leaving full screen (Esc): the split view comes back', brief(await st()));
     pa.ws.close();
   } else check(false, 'the page target of A');
-} else info('page full screen from a pane: not driven on macOS (DevTools requests are refused there, KNOWN_GAPS #23)');
+} else info('page full screen from a pane: not driven on macOS (DevTools requests are refused there, KNOWN_GAPS "Split view and link preview")');
 
 // ---------------------------------------------------------------- link preview: Shift+click
 await call('split.separate', { id: A });

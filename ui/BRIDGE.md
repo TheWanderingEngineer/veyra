@@ -449,3 +449,6 @@ The message router processes queries from one frame in order, so the subscriptio
   warning is a native notice bar (red or amber, `NoticeStyle`); the Settings → Privacy and security row "Clipboard
   commands" is `pages/settings/ClipGuardCard.svelte` + `clipguardApi.ts` (`clipguard.get` / `set` / `removeSite`,
   kept current by `clipguard.changed`).
+- Split view and link preview (WS-001): [`docs/bridge/splitview.md`](../docs/bridge/splitview.md) (`split.*`
+  commands, the `split.state` call and event, the link preview's `veyra://preview/` page and `preview.*` commands).
+  The tab list's joined rows come from `split.state` (lazy `lib/splitMarks.ts`), not from `state.tabs`.

@@ -205,6 +205,19 @@ The collection adapters (`app/features/sync/collections`) run in the Windows syn
 | Real WireGuard servers | Tested against the BoringTun-based test peer only (the same protocol code Cloudflare WARP uses), not yet against a commercial server or kernel WireGuard | First live test with a provider's .conf needs a human | VPN |
 | Network changes | The engine notices sleep/wake itself; a Wi-Fi/Ethernet switch while awake, or a server that went away, is noticed when requests get no answer (handshake after 5 s, `down` after ~10 s) unless the browser sends network_changed | Up to ~10 s of failing requests after a network switch if the browser does not tell the engine | VPN |
 
+## Split view and link preview (WS-001; docs/bridge/splitview.md)
+
+| Item | Status | Impact | Related IDs |
+|---|---|---|---|
+| Undo of a closed pane | Closing one tab of a pair ends the split view; Ctrl/Cmd+Shift+T reopens the tab alone, not as a pair | Split again with the tab menu or Ctrl/Cmd+Shift+. | WS-001, TAB-016 |
+| Pinned tabs | A pinned tab cannot be in a split view (pinning a pane ends its pair); the tab menu shows no split entries for it | Unpin first | WS-001 |
+| "Open as tab" from the link preview | The preview's page is a separate browser: "Open as tab" and "Open in split view" open its current address in a new tab, so the page loads again (scroll place, typed form text and a playing video are lost) | One more load of the page | WS-001 |
+| Shift+click on pop-up links | Shift+click on a normal link opens the preview; a `target=_blank` link or a `window.open` with Shift still opens a new window as before (they arrive as pop-ups, not link clicks) | That one case behaves like before | WS-001 |
+| Alt+click and long press | Read by a small script in each page's main frame (installed before the page's own scripts); links in iframes, in pages Veyra does not script (`veyra://`, the Web Store, PDFs) and in closed shadow roots are not seen | Shift+click (default) works everywhere links work | WS-001 |
+| macOS page full screen from a pane | Windows: driven in the e2e (the pane fills the window, Esc brings the split back). macOS: DevTools-made full screen requests are refused there, so it is not driven by a test, and with `--veyra-chrome-tabs` it shares the open item of row 14 | Not seen working on the Mac yet | WS-001, PLT-002 |
+| Session schema order | Split view saves its pairs in session schema step v13, Spaces in v12. Steps run by `PRAGMA user_version` (`app/services/db/database.cc`: a step at or below the stored version is skipped), so a profile that ran a build of this branch without the Spaces step (v13 stored, no v12) would never get v12 in the merged build. Only test profiles did (every test run uses a new temp profile; no shipped build has v13) | None for users; do not reuse a split-view-only dev profile after the merge | WS-001, WS-002, SES-001 |
+| Human checks | Driven by test hooks and CDP: the feel of dragging the divider and dragging a tab onto the page area with a real mouse or trackpad, the preview's animation, long press on a touch screen, a screen reader on the joined tab rows | Not checked by a person yet | WS-001 |
+
 ## Maintenance
 
 - Add a row when a new gap is found (including extension-specific gaps — those go in `docs/EXTENSIONS_COMPAT.md`, EXT-005).
