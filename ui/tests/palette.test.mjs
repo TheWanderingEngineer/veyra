@@ -9,14 +9,15 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
 
-const load = async (path) => {
-  const source = readFileSync(new URL(path, import.meta.url), 'utf8').replace(
-    /^import \{ connectPage \} from '\.\/page-bridge';$/m,
-    'const connectPage = () => { throw new Error("no bridge in tests"); };',
-  );
+const url = (path) => {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8')
+    .replace(/^import \{ connectPage \} from '\.\/page-bridge';$/m, 'const connectPage = () => { throw new Error("no bridge in tests"); };')
+    // lib/palette.ts reads the built-in themes (THM-007).
+    .replace("from './themes';", () => `from '${url('../src/lib/themes.ts')}';`);
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+  return `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`;
 };
+const load = (path) => import(url(path));
 
 const P = await load('../src/lib/palette.ts');
 

@@ -23,9 +23,10 @@ const TEST_KEY = 'sk-test-veyra-translate-0000';
 // Palette strings as the settings page writes them (ui/src/lib/palette.ts, transpiled with ui's typescript).
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ui');
 const ts = createRequire(join(uiDir, 'package.json'))('typescript');
-const palJs = ts.transpileModule(readFileSync(join(uiDir, 'src', 'lib', 'palette.ts'), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText;
+// palette.ts imports './themes' (THM-007): given as a data URL too (a data: URL module cannot resolve a path).
+const tsJs = (file) =>
+  ts.transpileModule(readFileSync(join(uiDir, 'src', 'lib', file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const palJs = tsJs('palette.ts').replace("from './themes';", () => `from 'data:text/javascript;base64,${Buffer.from(tsJs('themes.ts')).toString('base64')}';`);
 const PAL = await import(`data:text/javascript;base64,${Buffer.from(palJs).toString('base64')}`);
 const PALETTES = Object.fromEntries(PAL.PRESETS.map((p) => [p.id, PAL.encodePalette(PAL.presetSource(p))]));
 

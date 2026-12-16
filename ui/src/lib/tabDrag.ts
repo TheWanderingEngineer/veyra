@@ -32,9 +32,10 @@ interface Target {
   pinned: boolean;
 }
 
-// Every list row and tile is --row-h (32 px) tall, with a 2 px gap between lines.
-const ROW = 32;
-const PITCH = 34;
+// Every list row and tile is --row-h tall (32 px compact, 36 comfortable: UI-008), with a 2 px gap between lines.
+// Read when a drag starts.
+let ROW = 32;
+let PITCH = 34;
 
 // --ease-spring (styles/tokens.css) for the Web Animations API, which takes no var().
 const SPRING =
@@ -58,6 +59,8 @@ export function startDrag(host: DragHost, down: PointerEvent, kind: 'tab' | 'gro
   if (busy && dropPending) dropPending();
   if (busy) return;
   busy = true;
+  ROW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row-h')) || 32;
+  PITCH = ROW + 2;
   const { scroller } = host;
   const key = `${kind[0]}${id}`;
   let started = false;

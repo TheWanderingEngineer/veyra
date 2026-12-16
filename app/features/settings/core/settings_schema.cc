@@ -178,6 +178,7 @@ const std::vector<KeySpec>& EditableKeys() {
     out.push_back({kAutoHideLingerKey, Kind::kEnum, {std::begin(kAutoHideLingers), std::end(kAutoHideLingers)}});
     out.push_back({kDownloadsDirectoryKey, Kind::kPath, {}, 0, 0, 1024});
     out.push_back({kPaletteKey, Kind::kPalette, {}, 0, 0, kPaletteMaxBytes});  // THM-014
+    out.push_back({kDensityKey, Kind::kEnum, {std::begin(kDensities), std::end(kDensities)}});  // UI-008
     out.push_back({kDownloadsAskWhereKey, Kind::kBool});
     out.push_back({kDownloadsWarnRiskyKey, Kind::kBool});  // DL-010
     out.push_back({kBookmarksBarKey, Kind::kBool});
