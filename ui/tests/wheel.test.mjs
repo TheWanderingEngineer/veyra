@@ -60,17 +60,19 @@ test('sector paths are closed and finite, with and without rounded corners; a fu
   assert.equal(donut.split('Z').length - 1, 2);
 });
 
-test('the link from the hub to the selected wedge: a closed beam from inside the hub into the wedge, a rim arc', () => {
+test('the link from the hub to the selected wedge: a slim bridge from the hub\'s rim into the wedge, a rim arc', () => {
   // The comfortable ring: hub 47, wedges' fill from 54 (main.ts: inner + 4 + 3), 8 wedges.
   const [, half] = G.wedgeSpan(0, 8, 3, (51 + 146) / 2);
   const l = G.linkShape(47, 54, half, 7);
-  assert.match(l.beam, /^M/);
-  assert.match(l.beam, /Z$/);
-  assert.doesNotMatch(l.beam + l.arc, /NaN|Infinity/);
-  assert.ok(l.apex > 10 && l.apex < 47, 'the beam starts inside the hub');
+  assert.match(l.neck, /^M/);
+  assert.match(l.neck, /Z$/);
+  assert.doesNotMatch(l.neck + l.arc, /NaN|Infinity/);
+  assert.ok(l.start > 44 && l.start < 47, 'the bridge starts just under the hub\'s rim (clear of the Fold mark and a centred label)');
   assert.ok(l.end > 54 && l.end < 60, 'it ends a little under the wedge fill (seamless join)');
-  assert.ok(l.spread < half && l.spread > half * 0.7, 'it flares to (nearly) the wedge\'s whole inner edge');
-  assert.ok(l.root < l.spread && l.rim >= l.root, 'narrower at the hub, the lit arc around its root');
+  assert.ok(l.spread < half && l.spread > half * 0.5, 'it lands on the straight part of the wedge\'s inner edge');
+  const px = (r, deg) => r * deg * (Math.PI / 180);
+  assert.ok(px(l.start, l.root) < px(l.end, l.spread) * 0.7, 'slim at the hub, wider where it meets the wedge (no arrow)');
+  assert.ok(l.arcHalf > l.root, 'the lit arc of the rim reaches past the bridge\'s root');
   // Drawn pointing up: every point of beam and arc lies above the centre, between the wedge's edges.
   // Points of a path: each command's coordinates (an arc's only its end point, after radii and flags).
   const points = (d) =>
@@ -81,16 +83,18 @@ test('the link from the hub to the selected wedge: a closed beam from inside the
       for (let i = 0; i + 1 < xy.length; i += 2) out.push([xy[i], xy[i + 1]]);
       return out;
     });
-  for (const d of [l.beam, l.arc]) {
+  for (const d of [l.neck, l.arc]) {
     for (const [x, y] of points(d)) {
       assert.ok(y < 0, `point ${x},${y} lies above the centre`);
       assert.ok(Math.abs(Math.atan2(x, -y)) * (180 / Math.PI) <= half, `point ${x},${y} within the wedge's span`);
     }
   }
-  // Two wide wedges keep a slender beam; the labels-off hub (its label in the middle) starts it further out.
+  // Two wide wedges keep a slender bridge; the compact ring (hub 38) gets one too.
   const [, wide] = G.wedgeSpan(0, 2, 3, 100);
-  assert.ok(G.linkShape(47, 54, wide, 7).spread <= 28, 'capped spread');
-  assert.ok(G.linkShape(47, 54, half, 7, 0.66).apex > l.apex + 10, 'tip further out with the label in the hub');
+  assert.ok(G.linkShape(47, 54, wide, 7).spread <= 24, 'capped spread');
+  const c = G.linkShape(38, 45, G.wedgeSpan(0, 8, 3, (42 + 116) / 2)[1], 7);
+  assert.doesNotMatch(c.neck, /NaN|Infinity/);
+  assert.ok(c.root < c.spread, 'compact: narrower at the hub');
 });
 
 test('icons sit nearer the centre than labels, both inside the ring', () => {

@@ -49,7 +49,7 @@ export const THEMES: readonly Theme[] = [
     id: 'veyra',
     name: 'Veyra',
     blurb: 'Ink and paper with a breath of indigo.',
-    light: { bg: '#f4f4f8', surface: '#ffffff', raised: '#ffffff', tab: '#ffffff', text: '#14131b', text2: '#5d5c6c', text3: '#6f6e7e', accent: '#4b3fd1', on: '#ffffff' },
+    light: { bg: '#f4f4f8', surface: '#ffffff', raised: '#ffffff', tab: '#ffffff', text: '#14131b', text2: '#5d5c6c', text3: '#6e6d7d', accent: '#4b3fd1', on: '#ffffff' },
     dark: { bg: '#111016', surface: '#1b1a24', raised: '#24232f', tab: '#2a2936', text: '#f1f1f6', text2: '#a3a2b3', text3: '#908fa0', accent: '#a49bff', on: '#13121a' },
     borders: 50,
   },

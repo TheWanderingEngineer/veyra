@@ -783,12 +783,14 @@
   button.danger:is(:hover, :focus-visible) {
     background: color-mix(in oklab, var(--danger) 10%, transparent);
   }
-  /* A row whose submenu is open stays lit while the pointer is in the flyout. */
-  button[aria-expanded='true'] {
-    background: var(--surface-hover);
+  /* A row whose submenu is open stays lit in the accent while the pointer is in the flyout (menu/Flyout.svelte: the
+     accent edge toward it). */
+  button[aria-expanded='true'],
+  button[aria-expanded='true']:hover {
+    background: var(--accent-soft);
   }
   button[aria-expanded='true'] .chev {
-    color: var(--text-secondary);
+    color: var(--accent);
   }
   .chev {
     flex: none;

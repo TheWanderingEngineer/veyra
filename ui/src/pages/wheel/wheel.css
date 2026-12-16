@@ -39,8 +39,9 @@ body::after {
     transparent
   );
   --w-hub: color-mix(in oklab, var(--surface-raised) 94%, transparent);
-  --w-ink: light-dark(rgb(20 19 27 / 0.86), rgb(241 241 246 / 0.92));
-  --w-label: light-dark(rgb(20 19 27 / 0.66), rgb(241 241 246 / 0.7));
+  /* The theme's own ink (every theme's text roles meet AA on its raised surface: tests/themes.test.mjs). */
+  --w-ink: var(--text-primary);
+  --w-label: var(--text-secondary);
   --w-sheen-top: light-dark(rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.1));
   --w-sheen-mid: light-dark(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.015));
   --w-rim-top: light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.2));
@@ -151,53 +152,23 @@ body::after {
   opacity: 0.3;
 }
 
-/* ------------------------------------------------------------------ highlight */
-.hl {
-  opacity: 0;
-  transform-box: view-box;
-  transform-origin: 0 0;
-  /* Friction: the highlight glides to the new wedge and settles, never snaps. */
-  transition:
-    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 110ms ease-out;
+/* ------------------------------------------------------------------ selection (hub, bridge, wedge)
+   One layer of its own between the ring's glass and its icons, turned to the selected wedge: the wedge lit in the
+   accent, a slim bridge with concave sides from the hub's rim into the wedge's inner edge, and a crisp arc of the
+   hub's rim facing it. Wedge and bridge share one radial light (the accent, brightening toward the ring's edge), so
+   they join without a seam and read as one shape grown out of the hub. A <div> turned by a CSS transform: the
+   compositor moves it, the ring is never repainted while it glides ("friction": it eases out and settles). */
+.ring > .link,
+.ring > .top {
+  position: absolute;
+  inset: 0;
 }
-.hl.jump {
-  transition: opacity 110ms ease-out;
-}
-.hl.on {
-  opacity: 1;
-}
-.hl-top {
-  stop-color: var(--w-accent-top);
-}
-.hl-end {
-  stop-color: var(--accent);
-}
-.hl-glow {
-  fill: var(--accent);
-  opacity: 0.2;
-}
-.hl-gloss {
-  fill: rgb(255 255 255 / 0.2);
-}
-.hl.chosen .hl-fill {
-  fill: var(--w-accent-top);
-  transition: fill 60ms ease-out;
-}
-.hl.chosen .hl-glow {
-  opacity: 0.34;
-}
-
-/* ------------------------------------------------------------------ link (hub to the selected wedge)
-   Rotated with the highlight (same transition), so beam, rim arc and wedge move as one lit shape. The beam's light
-   starts at nothing inside the hub (the Fold mark and a centred label stay clear) and reaches the fill's own accent
-   where it meets the wedge; the arc lights the stretch of the hub's rim that faces it. */
 .link {
   opacity: 0;
-  transform-box: view-box;
-  transform-origin: 0 0;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
   transition:
-    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 170ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     opacity 110ms ease-out;
   pointer-events: none;
 }
@@ -207,39 +178,23 @@ body::after {
 .link.on {
   opacity: 1;
 }
-.link-0 {
+.lit-0,
+.lit-1 {
   stop-color: var(--accent);
-  stop-opacity: 0;
 }
-.link-1 {
-  stop-color: var(--accent);
-  stop-opacity: 0.32;
-}
-.link-2 {
+.lit-2 {
   stop-color: var(--w-accent-top);
-  stop-opacity: 0.78;
 }
-.link-3 {
-  stop-color: var(--accent);
-  stop-opacity: 1;
-}
-.link-glow,
 .link-arc {
   fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
   stroke-linecap: round;
 }
-.link-glow {
-  stroke: var(--accent);
-  stroke-width: 6;
-  opacity: 0.28;
-}
-.link-arc {
-  stroke: var(--w-accent-top);
-  stroke-width: 2;
-}
-.link.chosen .link-glow {
-  opacity: 0.36;
-  transition: opacity 60ms ease-out;
+.link.chosen .link-wedge,
+.link.chosen .link-beam {
+  fill: var(--w-accent-top);
+  transition: fill 60ms ease-out;
 }
 
 /* ------------------------------------------------------------------ items */
@@ -326,7 +281,6 @@ body::after {
   .ring.open.closing {
     animation: wheel-fade-out 90ms linear both;
   }
-  .hl,
   .link {
     transition: opacity 90ms linear;
   }
@@ -361,12 +315,9 @@ body::after {
     fill: Canvas;
     stroke: CanvasText;
   }
-  .hl-fill {
+  .link-wedge,
+  .link-beam {
     fill: Highlight;
-  }
-  .link-beam,
-  .link-glow {
-    display: none;
   }
   .link-arc {
     stroke: Highlight;

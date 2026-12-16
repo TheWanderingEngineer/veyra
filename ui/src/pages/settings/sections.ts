@@ -96,6 +96,8 @@ export const SECTIONS: SettingsSection[] = [
       { id: 'theme', text: 'Theme light dark system mode color scheme' },
       { id: 'finish', text: 'Finish matte glossy frosted acrylic satin paper aurora glass sheen shine flat grain texture blur corners look' },
       { id: 'palette', text: 'Colors palette accent gradient tint' },
+      { id: 'color-theme', text: 'Theme themes porcelain fjord sandstone sage nightfall onyx contrast high contrast system accent' }, // THM-007
+      { id: 'density', text: 'Density compact comfortable spacing rows size' }, // UI-008
       { id: 'bookmarks-bar', text: 'Show bookmarks bar toolbar favorites Ctrl+Shift+B' },
       { id: 'auto-hide-sidebar', text: 'Hide sidebar automatically auto-hide autohide invisible overlay full width edge slide Ctrl+Shift+H' },
       { id: 'auto-hide-reveal', text: 'Sidebar show after delay sensitivity edge reveal instant quick normal relaxed' },

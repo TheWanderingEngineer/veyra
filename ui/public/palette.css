@@ -40,7 +40,7 @@
   --bw: calc(attr(data-fx-pbw type(<number>), 50) / 50);
   --text-primary: light-dark(var(--ink-l), var(--ink-d));
   --text-secondary: light-dark(attr(data-fx-pyl type(<color>), #5d5c6c), attr(data-fx-pyd type(<color>), #a3a2b3));
-  --text-tertiary: light-dark(attr(data-fx-pzl type(<color>), #6f6e7e), attr(data-fx-pzd type(<color>), #908fa0));
+  --text-tertiary: light-dark(attr(data-fx-pzl type(<color>), #6e6d7d), attr(data-fx-pzd type(<color>), #908fa0));
   --text-disabled: light-dark(rgb(from var(--ink-l) r g b / 0.38), rgb(from var(--ink-d) r g b / 0.34));
   --surface-hover: light-dark(rgb(from var(--ink-l) r g b / 0.05), rgb(from var(--ink-d) r g b / 0.06));
   --surface-pressed: light-dark(rgb(from var(--ink-l) r g b / 0.085), rgb(from var(--ink-d) r g b / 0.1));
@@ -113,4 +113,19 @@
   :root[data-fx-pal] body {
     transition: background-color var(--motion-emphasis, 280ms) var(--ease-standard, ease);
   }
+}
+
+/* Density (UI-008, the pref appearance.density): Comfortable gives the sidebar, menus and Veyra's pages more air;
+   Compact (the default) is tokens.css as it is. The browser serves it with the look (data-fx-pdn="1"), so the first
+   frame has it. Only sizes change, never text sizes; lib/tabDrag.ts reads --row-h when a drag starts. The nav row keeps its height (the Mac's traffic lights are
+   centred on it: window_layout.h kMacTitlebarHeight). */
+:root[data-fx-pdn='1'] {
+  --row-h: 36px;
+  --control-h: 36px;
+  --icon-button: 30px;
+  --hit-min: 28px;
+}
+:root[data-fx-pdn='1'] :is(.menu, .flyout) [role^='menuitem'] {
+  height: auto;
+  min-height: 34px;
 }

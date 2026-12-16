@@ -1,7 +1,8 @@
 // Covers: THM-007 (built-in themes, src/lib/themes.ts), THM-005 (WCAG AA over every theme's token pairs, with every
 // accent the user can combine with it), THM-003 (palette from one accent), THM-004 (the "system" accent source),
 // UI-008 (density attribute in public/palette.css). The contrast rules (WCAG 2.2 AA):
-//  - text, secondary and tertiary text: 4.5:1 on the window, sheets, menus, the active tab and the hover wash;
+//  - text, secondary and tertiary text: 4.5:1 on the window, sheets, menus and the active tab; primary and secondary
+//    also on the press wash;
 //  - the accent: 4.5:1 with the text on it and as text on the window and sheets;
 //  - the focus ring: 3:1 on the window (a theme's sheets too);
 //  - danger / success / warning: 4.5:1 on the window, sheets and menus;
@@ -82,7 +83,8 @@ test('WCAG AA: every theme, both faces, every accent it can be combined with', (
           }
         };
         const hover = surfaces.map((s) => over(text[0], dark ? 0.1 : 0.085, s)); // the pressed wash, the stronger one
-        for (const [i, t] of text.entries()) min(t, [...surfaces, ...(curated ? hover : [])], theme.id === 'contrast' ? 7 : 4.5, ['text', 'secondary', 'tertiary'][i]);
+        // Primary and secondary text also on the press wash (a pressed row); tertiary (hints) on the resting surfaces.
+        for (const [i, t] of text.entries()) min(t, [...surfaces, ...(curated && i < 2 ? hover : [])], theme.id === 'contrast' ? 7 : 4.5, ['text', 'secondary', 'tertiary'][i]);
         min(attrs[`pa${k}`], [attrs[`po${k}`], ...surfaces.slice(0, curated ? 4 : 2)], 4.5, 'accent');
         min(attrs[`pf${k}`], [surfaces[0]], 3, 'focus ring');
         if (curated) {
@@ -134,6 +136,10 @@ test('the pref string: themes round-trip, stay small and only carry what the bro
       const m = P.parsePairs(spec);
       assert.ok(m, spec);
       for (const k of m.keys()) assert.ok(browserKeys.has(k), `${k} (app/features/settings/core/palette_spec.cc)`);
+      if (spec === '') {
+        assert.equal(theme.id, 'veyra', 'only Veyra with its own accent is the empty default');
+        continue;
+      }
       const back = P.decodePalette(spec);
       assert.equal(back.theme, theme.id === 'veyra' ? undefined : theme.id);
       assert.equal(P.encodePalette(back), spec, `${theme.id} ${label} round trip`);

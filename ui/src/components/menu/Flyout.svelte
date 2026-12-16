@@ -4,6 +4,9 @@
   // the menu where the sidebar has no room; level with its item; scrolling when long) and handles the keys inside it:
   // Up / Down / Home / End move, Enter / Space activate (the items are the owner's buttons), Left / Esc close it back
   // to its item, Tab closes the whole menu. The owner renders the items (its own styles apply) as |children|.
+  // The link between the two: while the flyout is open its item stays lit in the accent (data-fly on the item, its
+  // side as value), with an accent edge facing the flyout, and the flyout grows out of that row (transform-origin on the
+  // row's middle) with a matching accent pip on its own edge: one bridge across the seam.
   import { onMount, tick, type Snippet } from 'svelte';
   import { placeFlyout, type Placement } from '../../lib/submenu';
 
@@ -58,6 +61,7 @@
         height: innerHeight,
       });
     el.style.maxWidth = '';
+    const item = anchor.getBoundingClientRect();
     let p = at();
     // Over the menu (a narrow sidebar): narrower, so the start of the menu's rows stays in sight; measured again (a
     // long label may wrap).
@@ -66,6 +70,10 @@
       p = at();
     }
     side = p.side;
+    anchor.setAttribute('data-fly', p.side);
+    const o = { x: p.side === 'left' ? el.offsetWidth : 0, y: Math.round(Math.max(8, (item.top + item.bottom) / 2 - p.y)) };
+    el.style.setProperty('--fly-o', `${o.x}px ${o.y}px`);
+    el.style.setProperty('--fly-y', `${o.y}px`);
     el.style.left = `${p.x}px`;
     el.style.top = `${p.y}px`;
     el.style.maxHeight = `${p.maxHeight}px`;
@@ -82,6 +90,7 @@
     ro.observe(el);
     return () => {
       ro.disconnect();
+      anchor.removeAttribute('data-fly');
       onElement(el, false);
       // Closed by the pointer while the keyboard focus was inside: the focus goes back to the item, so the menu's
       // keys keep working.
@@ -175,13 +184,47 @@
   }
   .flyout.shown {
     opacity: 1;
+    transform-origin: var(--fly-o, 0 0);
     animation: flyout-in var(--motion-standard) var(--ease-out);
   }
+  /* It grows out of its item's row: from that point, a short fade, a few pixels and 96 %. */
   @keyframes flyout-in {
     from {
       opacity: 0;
+      scale: 0.96;
       translate: var(--fly-from, -6px 0);
     }
+  }
+  /* The pip on its edge, level with its item's row: the other half of the bridge (the row's accent edge). */
+  .flyout:is([data-side='right'], [data-side='left'])::before {
+    content: '';
+    position: absolute;
+    top: calc(var(--fly-y, 16px) - 7px);
+    left: 0;
+    width: 2px;
+    height: 14px;
+    border-radius: 0 2px 2px 0;
+    background: var(--accent);
+  }
+  .flyout[data-side='left']::before {
+    left: auto;
+    right: 0;
+    border-radius: 2px 0 0 2px;
+  }
+  /* Its item, while it is open: lit in the accent (over the menu's own hover and pressed faces), its icon and chevron
+     in the accent, an accent edge on the side of the flyout. */
+  :global([role^='menuitem'][data-fly][data-fly]) {
+    background: var(--accent-soft);
+    transition-duration: var(--motion-instant);
+  }
+  :global([role^='menuitem'][data-fly='right'][data-fly]) {
+    box-shadow: inset -2px 0 0 var(--accent);
+  }
+  :global([role^='menuitem'][data-fly='left'][data-fly]) {
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  :global([role^='menuitem'][data-fly] :is(.glyph, .chev)) {
+    color: var(--accent);
   }
   .flyout[data-side='left'] {
     --fly-from: 6px 0;
@@ -196,6 +239,12 @@
   }
   .flyout.still {
     --fly-from: 0 0;
+    animation-name: flyout-fade;
+  }
+  @keyframes flyout-fade {
+    from {
+      opacity: 0;
+    }
   }
   .flyout:focus-visible {
     outline: none;
@@ -203,6 +252,10 @@
   @media (forced-colors: active) {
     .flyout {
       border-color: CanvasText;
+    }
+    :global([role^='menuitem'][data-fly][data-fly]) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
     }
   }
 </style>

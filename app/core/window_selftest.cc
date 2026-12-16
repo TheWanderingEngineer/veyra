@@ -307,7 +307,7 @@ void VeyraWindow::RunWindowTestStep(int step) {
         };
         if (os_buttons) {
           // macOS: the traffic lights sit level with the sidebar's nav row
-          // (their centers at 22 DIP), left of its first button; the corner
+          // (their centers at 21 DIP), left of its first button; the corner
           // around them, the strip and the nav row's spacer move the window;
           // the sidebar's buttons, the tab list and the page do not.
           LOG(WARNING) << "WINDOWTEST info buttons " << frame_->DescribeButtonsForTest();
@@ -333,7 +333,7 @@ void VeyraWindow::RunWindowTestStep(int step) {
           expect("lights-corner-top", px_of(inset - 4, 1), kHtCaption);
           expect("lights-row", px_of(inset + 20, mid), kHtCaption);
           expect("lights-row-left-edge", px_of(1, mid), kHtCaption);
-          expect("nav-back-button", px_of(8 + 14, 4 + 36 + 18), kHtClient);
+          expect("nav-back-button", px_of(8 + 14, 4 + 34 + 17), kHtClient);
           expect("strip", px_of(g.strip.x + g.strip.width / 3, g.strip.y + g.strip.height / 2),
                  kHtCaption);
           // The second row's spacer (right of Reload).
