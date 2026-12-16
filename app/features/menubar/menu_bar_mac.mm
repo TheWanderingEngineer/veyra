@@ -114,14 +114,52 @@ int64_t Num(CefRefPtr<CefDictionaryValue> d, const char* key) {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-// The main menu: no key equivalents while Settings > Keyboard shortcuts records a key (KEY-002), so ⌘T, ⌘C and the
-// other keys the menu holds reach the recorder.
+// The main menu (KEY-002). Command items match their key exactly: AppKit's own lookup can take ⌘T for an earlier item
+// on ⇧⌘T (Reopen Closed Tab) when the user gave ⌘T to a later one (Duplicate Tab). No key equivalents while
+// Settings > Keyboard shortcuts records a key, so ⌘T, ⌘C and the other keys the menu holds reach the recorder.
 @interface VeyraMainMenu : NSMenu
 @end
+
+namespace {
+
+constexpr NSEventModifierFlags kKeyMods =
+    NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl;
+
+// The command item (runCommand:) whose key and modifiers are exactly |event|'s; |other_mods| is set when a command
+// item has the same key with other modifiers.
+NSMenuItem* ExactCommandItem(NSMenu* menu, NSEvent* event, bool* other_mods) {
+  NSString* chars = event.charactersIgnoringModifiers.lowercaseString;
+  if (chars.length == 0) return nil;
+  for (NSMenuItem* item in menu.itemArray) {
+    if (item.submenu) {
+      if (NSMenuItem* found = ExactCommandItem(item.submenu, event, other_mods)) return found;
+      continue;
+    }
+    if (item.action != @selector(runCommand:) || item.keyEquivalent.length == 0) continue;
+    if (![item.keyEquivalent.lowercaseString isEqualToString:chars]) continue;
+    NSEventModifierFlags want = item.keyEquivalentModifierMask & kKeyMods;
+    if (![item.keyEquivalent isEqualToString:item.keyEquivalent.lowercaseString]) want |= NSEventModifierFlagShift;
+    if ((event.modifierFlags & kKeyMods) == want) return item;
+    *other_mods = true;
+  }
+  return nil;
+}
+
+}  // namespace
 
 @implementation VeyraMainMenu
 - (BOOL)performKeyEquivalent:(NSEvent*)event {
   if (veyra::commands::ShortcutRecordingActive()) return NO;
+  if (event.type == NSEventTypeKeyDown) {
+    bool other_mods = false;
+    if (NSMenuItem* item = ExactCommandItem(self, event, &other_mods)) {
+      id target = item.target;
+      if ([target respondsToSelector:@selector(validateMenuItem:)] && ![target validateMenuItem:item]) return NO;
+      [item.menu performActionForItemAtIndex:[item.menu indexOfItem:item]];
+      return YES;
+    }
+    if (other_mods) return NO;  // Only a command on this key with other modifiers: not this key.
+  }
   return [super performKeyEquivalent:event];
 }
 @end

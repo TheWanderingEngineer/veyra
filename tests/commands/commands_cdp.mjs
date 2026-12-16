@@ -371,10 +371,13 @@ check(menuNewTab === '', 'the main menu shows no key for New tab any more', menu
 await activate('CMD KEYS');
 info(`active before ${mod}+T: ${await js("document.querySelector('.tabs .tab.active .title')?.textContent.trim()")}`);
 const keysBefore = await count('CMD KEYS');
-const allBefore = (await titles()).length;
+if (mac) { const mk = (await call('menubar.test', { action: 'keys' }))?.menu ?? {}; info(`menu bar keys: tab.new ${mk['tab.new'] ?? "-"}, tab.duplicate ${mk['tab.duplicate'] ?? "-"}, session.reopenClosed ${mk['session.reopenClosed'] ?? "-"}`); }
+const allBeforeList = await titles();
+const allBefore = allBeforeList.length;
 await testKey(`${mod}+T`);
 check(await until(async () => (await count('CMD KEYS')) === keysBefore + 1), `${mod}+T duplicates now`);
 check((await titles()).length === allBefore + 1, `${mod}+T opens no new tab any more`, (await titles()).join(', '));
+if (mac) { await sleep(2000); info(`tabs before: ${allBeforeList.join(", ")}; 2 s after: ${(await titles()).join(", ")}; active ${await js("document.querySelector('.tabs .tab.active .title')?.textContent.trim()")}`); }
 
 // Reset one, reset all.
 await activate('Settings');
